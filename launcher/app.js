@@ -1445,6 +1445,10 @@ async function loadServers() {
 }
 
 async function prepareGameFiles(start) {
+  if (gameFiles().ready) {
+    startAfterDownload = null;
+    return true;
+  }
   let checked = false;
   await run("files", "ensure_game_files", undefined, () => {
     checked = true;

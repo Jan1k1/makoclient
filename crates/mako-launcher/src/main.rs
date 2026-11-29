@@ -516,9 +516,12 @@ async fn start_client(
             download::GameFiles::Own(dir) => Some(dir),
             download::GameFiles::Existing => None,
             download::GameFiles::Missing if !launcher.needs_game_files() => None,
-            download::GameFiles::Missing => anyhow::bail!(
-                "The Minecraft 1.8.9 files are missing. Press Play again to download them."
-            ),
+            download::GameFiles::Missing => {
+                launcher.game_files_ready = false;
+                anyhow::bail!(
+                    "The Minecraft 1.8.9 files are missing. Press Play again to download them."
+                )
+            }
         };
         let start = match (start, launcher.preferences.start_server.clone()) {
             (process::Start::Multiplayer, Some(address)) => process::Start::Join(address),
@@ -570,6 +573,24 @@ async fn ensure_game_files(state: State<'_, Mutex<Launcher>>) -> CommandResult {
         }
         launcher.snapshot()
     })
+}
+
+fn check_game_files_in_background(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let Some(own_dir) = app
+            .try_state::<Mutex<Launcher>>()
+            .and_then(|state| Some(state.lock().ok()?.minecraft_dir.clone()))
+        else {
+            return;
+        };
+        let files = resolve_game_files(&own_dir);
+        if let Some(state) = app.try_state::<Mutex<Launcher>>()
+            && let Ok(mut launcher) = state.lock()
+            && (files != download::GameFiles::Missing || !launcher.needs_game_files())
+        {
+            launcher.game_files_ready = true;
+        }
+    });
 }
 
 #[tauri::command]
@@ -1059,6 +1080,7 @@ fn main() -> Result<()> {
                 spawn_update_scheduler(app.handle().clone());
             }
             accounts.restore();
+            check_game_files_in_background(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
