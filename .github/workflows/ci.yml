@@ -127,5 +127,5 @@ jobs:
         run: RUST_BACKTRACE=1 cargo nextest run -p mako-client --no-capture -E 'test(/peakstone_mods::tests::(a_dropped_mod|mod_binds)/)'
       - name: Peakstone tests, 64 MB test stack
         shell: bash
-        run: RUST_MIN_STACK=67108864 RUST_BACKTRACE=1 cargo nextest run -p mako-client --no-capture -E 'test(/peakstone_mods::tests::(a_dropped_mod|mod_binds)/)'
+        run: RUST_BACKTRACE=1 cargo nextest run -p mako-client --no-capture -E 'test(/peakstone_mods::tests::(a_dropped_mod|mod_binds)/)'
 
