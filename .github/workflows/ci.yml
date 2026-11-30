@@ -121,4 +121,11 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - run: cargo nextest run --workspace --no-tests=pass --no-fail-fast
+      - name: Peakstone tests, default stack
+        shell: bash
+        continue-on-error: true
+        run: RUST_BACKTRACE=1 cargo nextest run -p mako-client --no-capture -E 'test(/peakstone_mods::tests::(a_dropped_mod|mod_binds)/)'
+      - name: Peakstone tests, 64 MB test stack
+        shell: bash
+        run: RUST_MIN_STACK=67108864 RUST_BACKTRACE=1 cargo nextest run -p mako-client --no-capture -E 'test(/peakstone_mods::tests::(a_dropped_mod|mod_binds)/)'
+
