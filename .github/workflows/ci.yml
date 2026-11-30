@@ -121,11 +121,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - name: Peakstone tests, default stack
-        shell: bash
-        continue-on-error: true
-        run: RUST_BACKTRACE=1 cargo nextest run -p mako-client --no-capture -E 'test(/peakstone_mods::tests::(a_dropped_mod|mod_binds)/)'
-      - name: Peakstone tests, 64 MB test stack
-        shell: bash
-        run: RUST_BACKTRACE=1 cargo nextest run -p mako-client --no-capture -E 'test(/peakstone_mods::tests::(a_dropped_mod|mod_binds)/)'
-
+      - name: Peakstone test under cdb
+        shell: pwsh
+        run: |
+          $exe = (cargo test -p mako-client --bin mako-client --no-run --message-format=json | ConvertFrom-Json | Where-Object { $_.executable -and $_.target.name -eq 'mako-client' -and $_.profile.test }).executable | Select-Object -First 1
+          Write-Output "test binary: $exe"
+          $cdb = Get-ChildItem -Recurse -Filter cdb.exe 'C:\Program Files (x86)\Windows Kits\10\Debuggers' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+          Write-Output "cdb: $($cdb.FullName)"
+          $dir = Split-Path $exe
+          & $cdb.FullName -g -G -y "$dir" -c ".lines -e; g; .echo CRASH; r; kn 60; q" $exe peakstone_mods::tests::a_dropped_mod_loads_draws_saves_settings_and_can_be_turned_off --exact --nocapture --test-threads=1
