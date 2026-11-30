@@ -436,14 +436,20 @@ impl PeakstoneMods {
         let Some(folders) = self.folders.clone() else {
             return;
         };
-        for (file, result) in import_drops(&folders, GAME_VERSION) {
+        eprintln!("diag r1 before import_drops");
+        let drops = import_drops(&folders, GAME_VERSION);
+        eprintln!("diag r2 imported {}", drops.len());
+        for (file, result) in drops {
             match result {
                 Ok(name) => self.messages.push(format!("Added {name}.")),
                 Err(error) => self.messages.push(format!("{file}: {error}")),
             }
         }
-        for package in installed_packages(&folders, GAME_VERSION) {
+        let packages = installed_packages(&folders, GAME_VERSION);
+        eprintln!("diag r3 installed {}", packages.len());
+        for package in packages {
             let slot = self.load(&folders, package, font);
+            eprintln!("diag r4 loaded");
             self.slots.push(slot);
         }
         if self.in_world {
@@ -476,10 +482,12 @@ impl PeakstoneMods {
             settings_file: Some(settings_file),
             settings_changed: false,
         };
-        let module = match self
+        eprintln!("diag l1 before runtime.load {}", package.wasm.len());
+        let loaded = self
             .runtime
-            .load(&package.wasm, &manifest.permissions, host)
-        {
+            .load(&package.wasm, &manifest.permissions, host);
+        eprintln!("diag l2 runtime.load ok={}", loaded.is_ok());
+        let module = match loaded {
             Ok(module) => module,
             Err(error) => {
                 status.problem = Some(error.to_string());
@@ -499,6 +507,7 @@ impl PeakstoneMods {
             label,
             module: Some(module),
         };
+        eprintln!("diag l3 before init");
         if let Some(message) = slot.call(Mod::init) {
             self.messages.push(message);
         }
