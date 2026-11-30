@@ -1214,18 +1214,23 @@ mod tests {
 
     #[test]
     fn a_dropped_mod_loads_draws_saves_settings_and_can_be_turned_off() {
+        eprintln!("diag 1 start");
         let tmp = tempfile::tempdir().expect("tmp");
+        eprintln!("diag 2 tempdir");
         let wasm = wat::parse_str(DRAWING_MOD).expect("wat");
+        eprintln!("diag 3 wat {}", wasm.len());
         let folders = Folders::at(tmp.path());
         fs::create_dir_all(&folders.drop).expect("drop folder");
-        fs::write(
-            folders.drop.join("drawing.mpk"),
-            package("drawing-mod", &wasm),
-        )
-        .expect("write");
-
+        let packed = package("drawing-mod", &wasm);
+        eprintln!("diag 4 package {}", packed.len());
+        fs::write(folders.drop.join("drawing.mpk"), packed).expect("write");
+        eprintln!("diag 5 written");
         let mut mods = PeakstoneMods::new(Some(tmp.path().to_path_buf()));
-        mods.reload(&BitmapFont::from_atlas(&[]));
+        eprintln!("diag 6 new");
+        let font = BitmapFont::from_atlas(&[]);
+        eprintln!("diag 7 font");
+        mods.reload(&font);
+        eprintln!("diag 8 reloaded");
         assert_eq!(mods.take_messages(), vec!["Added Drawing mod.".to_owned()]);
         let status = &mods.statuses()[0];
         assert_eq!(status.id, "drawing-mod");
