@@ -1,6 +1,6 @@
 # Customization and the Theme system (plan)
 
-Status: planned on 2026-11-25. Nothing is built yet. Docs only.
+Status: planned on 2026-11-25. Work started on 2026-12-02 (see "Founder decisions").
 
 ## Goal
 
@@ -64,7 +64,7 @@ Sharing forms:
 
 ## Phases
 
-Phases start after the 1.8.9 closed beta (`docs/09-roadmap.md`, Phase 6).
+The founder moved the start before the 1.8.9 closed beta on 2026-12-02. Phase 3 stays after the beta.
 
 | Phase | Scope | Done when |
 | --- | --- | --- |
@@ -74,12 +74,16 @@ Phases start after the 1.8.9 closed beta (`docs/09-roadmap.md`, Phase 6).
 
 Phase 3 rule: the launcher must stay light. Video and animated scenes can use a lot of CPU and GPU. We measure idle cost before we ship them, and they have an off switch. The launcher should stay light for players with weak PCs (`docs/wishlist.md`, "Light launcher").
 
-## Open question for the founder
+## Founder decisions (2026-12-02)
 
-Share format: one file only, or file plus code?
-
-1. **File plus code** (recommended). The code covers small themes for chat. The file covers everything else.
-2. **File only.** Simpler to build. Every share needs a file.
+- Share format: **file plus code**. The `.makotheme` file holds everything. The short code covers small themes without media, for chat.
+- Themes go to **Peakstone** as a `mako_theme` content type, after import and export work in the client.
+- Work starts now, before the beta. Order of pull requests:
+  1. Theme format in `mako-mods` (versioned JSON, share code) and Export and Import buttons on the in-game Themes tab. Covers accent, menu colors, wallpaper choice, panel opacity, crosshair and HUD layout.
+  2. Menu color editor: more palette colors than the accent alone, with presets.
+  3. `.makotheme` bundle with the player's own wallpaper pictures (assets by SHA-256 hash, size limits).
+  4. Launcher reads the same theme: accent and background.
+  5. `mako_theme` content type in [../peakstone-api.md](../peakstone-api.md) and in the Peakstone repo, then a gallery.
 
 ## Related
 
