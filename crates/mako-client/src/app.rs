@@ -11155,7 +11155,7 @@ mod tests {
     }
 }
 
-fn skin_mesh_box(b: &peakstone_host::SkinBox) -> mako_render::skin_mesh::MeshBox {
+pub(crate) fn skin_mesh_box(b: &peakstone_host::SkinBox) -> mako_render::skin_mesh::MeshBox {
     use mako_render::player_model::PartKind;
     use peakstone_host::BodyPart;
     let part = match b.part {

@@ -1412,7 +1412,7 @@ fn interaction_particles(
 const SKIN_SLOT: u16 = 0;
 const CAPE_SLOT: u16 = 1;
 
-fn load_custom(renderer: &Renderer, scene: &Scene) -> Result<(Option<u16>, Option<u16>)> {
+fn load_custom(renderer: &mut Renderer, scene: &Scene) -> Result<(Option<u16>, Option<u16>)> {
     let mut slots = (None, None);
     if let Some(path) = scene.skin {
         let bytes =
@@ -1421,6 +1421,9 @@ fn load_custom(renderer: &Renderer, scene: &Scene) -> Result<(Option<u16>, Optio
         slots.0 = renderer
             .set_skin_slot(SKIN_SLOT, &image)
             .then_some(SKIN_SLOT);
+        if let Some(mpk) = std::env::var_os("MAKO_SNAPSHOT_SKIN_MESH") {
+            skin_mesh_from_mod(renderer, Path::new(&mpk), &image)?;
+        }
     }
     if let Some(path) = scene.cape {
         let bytes =
@@ -1431,6 +1434,44 @@ fn load_custom(renderer: &Renderer, scene: &Scene) -> Result<(Option<u16>, Optio
             .then_some(CAPE_SLOT);
     }
     Ok(slots)
+}
+
+/// Dev check for 3D skin layer mods: loads the `.mpk` at `MAKO_SNAPSHOT_SKIN_MESH` like a dropped mod, builds the
+/// custom skin's meshes with it and gives them to the custom skin's slot. Example:
+/// `MAKO_SNAPSHOT_SKIN_MESH=3d-skin-layers-1.0.0.mpk mako-client --screenshot p.png --scene players --skin s.png`.
+fn skin_mesh_from_mod(
+    renderer: &mut Renderer,
+    mpk: &Path,
+    image: &mako_assets::Image,
+) -> Result<()> {
+    let root = std::env::temp_dir().join(format!("mako-skin-mesh-{}", std::process::id()));
+    let folders = mako_peakstone::mods::Folders::at(&root);
+    std::fs::create_dir_all(&folders.drop)?;
+    std::fs::copy(mpk, folders.drop.join("skin-mesh.mpk"))
+        .with_context(|| format!("cannot read {}", mpk.display()))?;
+    let mut mods = crate::peakstone_mods::PeakstoneMods::new(Some(root.clone()));
+    mods.reload(&BitmapFont::from_atlas(&[]));
+    for message in mods.take_messages() {
+        log::info!("skin mesh mod: {message}");
+    }
+    let [classic, slim] = mods.build_skin_mesh(&image.rgba, &|_| true);
+    log::info!(
+        "skin mesh mod: {} classic boxes, {} slim boxes",
+        classic.len(),
+        slim.len()
+    );
+    let mesh = |model, boxes: Vec<peakstone_host::SkinBox>| {
+        let boxes: Vec<_> = boxes.iter().map(crate::app::skin_mesh_box).collect();
+        let mesh = mako_render::skin_mesh::SkinMesh::new(model, &boxes);
+        (!mesh.is_empty()).then(|| Arc::new(mesh))
+    };
+    let meshes = [
+        mesh(SkinModel::Classic, classic),
+        mesh(SkinModel::Slim, slim),
+    ];
+    renderer.entities_mut().set_skin_mesh(SKIN_SLOT, meshes);
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(())
 }
 
 fn snapshot_player(
@@ -3401,7 +3442,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             head_scene_entities(&mut renderer, &icons, textured);
         }
     }
-    let custom = load_custom(&renderer, scene)?;
+    let custom = load_custom(&mut renderer, scene)?;
     let mut mod_scene = mods_scene(scene);
     let scale = gui_scale(width, height);
     let view = Viewport::new(width, height, scale);
