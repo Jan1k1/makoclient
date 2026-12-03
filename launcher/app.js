@@ -1,6 +1,7 @@
 import { decorate } from "./icons.js";
 import { filesView, rate } from "./files-ui.js";
 import { startInfoTips } from "./info-tips.js";
+import { greeting } from "./greeting.js";
 import { applyHero, DEFAULT_HERO, heroById } from "./heroes.js";
 import { quickServers, serverFormError } from "./servers-ui.js";
 import {
@@ -465,6 +466,7 @@ function renderUpdate() {
   $("#about-version").textContent = version;
   $("#footer-version").textContent = `Mako Launcher ${version}`;
   $("#build-title").textContent = `Changelog · ${version}`;
+  $("#news-release-title").textContent = `What’s new in ${version}`;
   const badge = environment(version);
   $("#env-badge").hidden = !badge;
   if (badge) {
@@ -973,6 +975,14 @@ function renderAccount() {
   button.hidden = !current.available && !current.dev_build;
   button.dataset.signedIn = String(isSignedIn);
   $("#account-name").textContent = accountLabel(current);
+  $("#greeting").textContent = greeting(
+    new Date().getHours(),
+    isSignedIn
+      ? current.name
+      : offlineOnly()
+        ? state.preferences.player_name
+        : null,
+  );
   button.setAttribute(
     "aria-label",
     isSignedIn

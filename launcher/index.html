@@ -26,7 +26,7 @@
       type="font/woff2"
       crossorigin
     />
-    <link rel="preload" href="assets/ocean.png" as="image" />
+    <link rel="preload" href="assets/voxel/hero-space.png" as="image" />
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="app.js"></script>
   </head>
@@ -124,7 +124,8 @@
           Turn them back on
         </button>
       </div>
-      <section id="page-play" class="page" aria-label="Play">
+      <section id="page-play" class="page play-page" aria-labelledby="greeting">
+        <h1 class="greeting" id="greeting">Welcome to Mako Client</h1>
         <div class="notice import-hint" id="import-hint" role="status" hidden>
           <span id="import-hint-text"></span>
           <button class="btn accent" id="import-hint-open" type="button">
@@ -139,7 +140,8 @@
         </div>
         <div class="banner" id="hero">
           <div class="banner-art" aria-hidden="true"></div>
-
+          <img class="hero-figure start" src="assets/voxel/hero-shark.png" alt="" />
+          <img class="hero-figure end" src="assets/voxel/hero-planet.png" alt="" />
           <div class="hero">
             <div class="beta-gate" id="beta-gate" hidden>
               <p id="beta-gate-text"></p>
@@ -214,17 +216,35 @@
             </button>
           </div>
         </div>
-        <div class="play-row">
-          <section class="panel whats-new" aria-labelledby="update-heading">
-            <div class="section-heading">
-              <h2 id="update-heading">What’s new</h2>
-              <button class="link" id="whats-new">
-                Changelog <span data-icon="arrow"></span>
-              </button>
-            </div>
-            <p class="news-soon">Coming soon</p>
-          </section>
-        </div>
+        <section class="news" aria-labelledby="news-heading">
+          <h2 class="news-heading" id="news-heading">What’s new</h2>
+          <div class="news-grid">
+            <button class="news-card" id="whats-new" type="button">
+              <span class="news-art" data-news="release" aria-hidden="true"></span>
+              <span class="news-body">
+                <span class="news-tag">Release notes</span>
+                <span class="news-title" id="news-release-title">What’s new in Mako</span>
+                <span class="news-text">See what changed in this version.</span>
+              </span>
+            </button>
+            <button class="news-card" data-page="mods" type="button">
+              <span class="news-art" data-news="mods" aria-hidden="true"></span>
+              <span class="news-body">
+                <span class="news-tag">Peakstone</span>
+                <span class="news-title">Find mods for Mako</span>
+                <span class="news-text">Browse and install mods in one click.</span>
+              </span>
+            </button>
+            <button class="news-card" data-page="packs" type="button">
+              <span class="news-art" data-news="packs" aria-hidden="true"></span>
+              <span class="news-body">
+                <span class="news-tag">Resource packs</span>
+                <span class="news-title">Give the game a new look</span>
+                <span class="news-text">Packs for 1.8.9 from Modrinth.</span>
+              </span>
+            </button>
+          </div>
+        </section>
       </section>
       <section
         id="page-servers"
