@@ -154,9 +154,8 @@ fn table(report: &Value) {
         );
     }
     eprintln!(
-        "  per frame         : {:.0} draws in {:.0} draw calls, {:.0} visible sections ({:.0} occluded), {:.0} quads",
+        "  per frame         : {:.0} draw calls, {:.0} visible sections ({:.0} occluded), {:.0} quads",
         get(g, "avg_draw_calls"),
-        get(g, "avg_draw_api_calls"),
         get(g, "avg_visible_sections"),
         get(g, "avg_occluded_sections"),
         get(g, "avg_drawn_quads")

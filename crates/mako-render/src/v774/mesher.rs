@@ -1,9 +1,7 @@
 use mako_world::SectionPos;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Column, Section, World};
 
-use crate::mesher::{
-    FACE_SLOTS, PALETTE_SIZE, PASS_OPAQUE, SectionMesh, TerrainSettings, pack_lists,
-};
+use crate::mesher::{FACE_SLOTS, PALETTE_SIZE, PASS_OPAQUE, SectionMesh, TerrainSettings};
 use crate::occlusion::Connectivity;
 use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex};
 
@@ -502,12 +500,26 @@ impl MesherV774 {
     }
 
     fn finish(&self, connectivity: Connectivity) -> SectionMesh {
-        let Some((vertices, counts, face_counts)) = pack_lists(&self.lists) else {
+        let mut counts = [0u32; 3];
+        let mut face_counts = [[0u32; FACE_SLOTS]; 3];
+        let mut total = 0usize;
+        for (pass, lists) in self.lists.iter().enumerate() {
+            for (face, list) in lists.iter().enumerate() {
+                face_counts[pass][face] = list.len() as u32;
+                counts[pass] += list.len() as u32;
+                total += list.len();
+            }
+        }
+        if total == 0 {
             return SectionMesh {
                 connectivity,
                 ..SectionMesh::default()
             };
-        };
+        }
+        let mut vertices = Vec::with_capacity(total);
+        for list in self.lists.iter().flatten() {
+            vertices.extend_from_slice(list);
+        }
         let mut tints = [WHITE_TINT; PALETTE_SIZE];
         tints[1] = GRASS_TINT;
         tints[2] = FOLIAGE_TINT;
@@ -561,7 +573,6 @@ mod tests {
     use mako_world_v774::Dimension;
 
     use crate::mesher::{PASS_CUTOUT, PASS_TRANSLUCENT};
-    use crate::visibility::layout_position;
 
     use super::*;
 
@@ -683,12 +694,7 @@ mod tests {
         assert!(mesh.vertices.iter().all(|v| v.is_model()));
         assert!(mesh.connectivity.connects(0, 1));
 
-        let counts = mesh.face_counts[PASS_OPAQUE];
-        let slot = (0..FACE_SLOTS)
-            .find(|&slot| counts[layout_position(PASS_OPAQUE, slot)] > 0)
-            .unwrap();
-        let start: u32 = counts[..layout_position(PASS_OPAQUE, slot)].iter().sum();
-        let first = mesh.opaque()[start as usize].unpack_model();
+        let first = mesh.opaque()[0].unpack_model();
         assert_eq!(first.sky, 12 * 16);
         assert_eq!(first.block, 5 * 16);
 

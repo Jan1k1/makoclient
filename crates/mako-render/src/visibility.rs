@@ -5,31 +5,6 @@ use crate::mesher::FACE_SLOTS;
 pub const ALL_FACES: u8 = 0x7F;
 const MARGIN: f32 = 1e-3;
 
-pub const PASS_SLOT_ORDER: [[usize; FACE_SLOTS]; 3] = [
-    [1, 4, 2, 0, 6, 5, 3],
-    [0, 1, 2, 3, 4, 5, 6],
-    [0, 1, 2, 3, 4, 5, 6],
-];
-
-pub const fn layout_position(pass: usize, slot: usize) -> usize {
-    let mut at = 0;
-    while at < FACE_SLOTS {
-        if PASS_SLOT_ORDER[pass][at] == slot {
-            return at;
-        }
-        at += 1;
-    }
-    FACE_SLOTS
-}
-
-pub fn layout_mask(pass: usize, mask: u8) -> u8 {
-    PASS_SLOT_ORDER[pass]
-        .iter()
-        .enumerate()
-        .filter(|&(_, &slot)| mask >> slot & 1 != 0)
-        .fold(0, |out, (position, _)| out | (1 << position))
-}
-
 pub fn facing_mask(eye: Vec3, min: Vec3, max: Vec3) -> u8 {
     let mut mask = 1 << 6;
     if eye.y > min.y - MARGIN {
@@ -83,7 +58,7 @@ mod tests {
 
     use super::*;
     use crate::mesher::{Mesher, PASS_CUTOUT, PASS_OPAQUE, PASS_TRANSLUCENT};
-    use crate::vertex::{FACE_CROSS, PackedVertex};
+    use crate::vertex::PackedVertex;
 
     fn runs(counts: [u32; FACE_SLOTS], mask: u8) -> Vec<(u32, u32)> {
         let mut out = Vec::new();
@@ -98,66 +73,6 @@ mod tests {
         assert_eq!(runs([4, 4, 8, 0, 0, 0, 0], 0), vec![]);
         assert_eq!(runs([0, 0, 0, 0, 0, 0, 0], ALL_FACES), vec![]);
         assert_eq!(runs([4, 4, 8, 0, 0, 0, 4], ALL_FACES), vec![(0, 20)]);
-    }
-
-    #[test]
-    fn pass_orders_are_permutations_and_match_the_gpu_cull_shader() {
-        for order in PASS_SLOT_ORDER {
-            let mut seen = [false; FACE_SLOTS];
-            for slot in order {
-                seen[slot] = true;
-            }
-            assert!(seen.iter().all(|s| *s));
-        }
-        let packed = |pass: usize| {
-            PASS_SLOT_ORDER[pass]
-                .iter()
-                .enumerate()
-                .fold(0u32, |p, (at, &slot)| p | ((slot as u32) << (4 * at)))
-        };
-        let shader = include_str!("cull.wgsl");
-        assert!(shader.contains(&format!("0x{:x}u", packed(0))));
-        assert!(shader.contains(&format!("0x{:x}u", packed(1))));
-    }
-
-    #[test]
-    fn only_the_back_face_culled_opaque_pass_is_reordered() {
-        let identity = [0, 1, 2, 3, 4, 5, 6];
-        assert_ne!(PASS_SLOT_ORDER[PASS_OPAQUE], identity);
-        assert_eq!(PASS_SLOT_ORDER[PASS_CUTOUT], identity);
-        assert_eq!(PASS_SLOT_ORDER[PASS_TRANSLUCENT], identity);
-    }
-
-    #[test]
-    fn views_from_above_need_fewer_runs() {
-        let min = Vec3::ZERO;
-        let max = Vec3::splat(16.0);
-        let counts = [4; FACE_SLOTS];
-        let eyes = [(-50.0, -50.0), (-50.0, 70.0), (70.0, -50.0), (70.0, 70.0)];
-        let total = |pass: usize| -> usize {
-            eyes.iter()
-                .map(|&(x, z)| {
-                    let mask = facing_mask(Vec3::new(x, 90.0, z), min, max);
-                    runs(counts, layout_mask(pass, mask)).len()
-                })
-                .sum()
-        };
-        assert_eq!(total(PASS_OPAQUE), 6);
-        assert_eq!(total(PASS_CUTOUT), 13);
-        assert_eq!(total(PASS_TRANSLUCENT), 13);
-    }
-
-    #[test]
-    fn layout_mask_moves_each_slot_bit_to_its_position() {
-        for pass in 0..3 {
-            for slot in 0..FACE_SLOTS {
-                assert_eq!(
-                    layout_mask(pass, 1 << slot),
-                    1 << layout_position(pass, slot)
-                );
-            }
-            assert_eq!(layout_mask(pass, ALL_FACES), ALL_FACES);
-        }
     }
 
     #[test]
@@ -229,7 +144,6 @@ mod tests {
             let mask = facing_mask(eye, min, max);
             for pass in [PASS_OPAQUE, PASS_CUTOUT, PASS_TRANSLUCENT] {
                 let counts = mesh.face_counts[pass];
-                let mask = layout_mask(pass, mask);
                 let pass_start: usize = mesh.counts[..pass].iter().sum::<u32>() as usize;
                 let mut drawn = vec![false; mesh.vertices.len()];
                 for_each_run(&counts, mask, |s, l| {
@@ -254,13 +168,13 @@ mod tests {
         for pass in 0..3 {
             let start: usize = mesh.counts[..pass].iter().sum::<u32>() as usize;
             let mut at = start;
-            for (position, &slot) in PASS_SLOT_ORDER[pass].iter().enumerate() {
-                let n = mesh.face_counts[pass][position] as usize;
-                // The cross slot is always drawn and also holds faces that must show from both
+            for face in 0..FACE_SLOTS {
+                let n = mesh.face_counts[pass][face] as usize;
+                // The last slot is always drawn and also holds faces that must show from both
                 // sides (shared leaf faces, uneven liquid tops), so any direction may be there.
-                if slot != FACE_CROSS as usize {
+                if face + 1 < FACE_SLOTS {
                     for v in &mesh.vertices[at..at + n] {
-                        assert_eq!(v.unpack().face as usize, slot);
+                        assert_eq!(v.unpack().face as usize, face);
                     }
                 }
                 at += n;

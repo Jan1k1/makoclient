@@ -129,18 +129,12 @@ fn facing(eye: vec3<f32>, mn: vec3<f32>, mx: vec3<f32>) -> u32 {
     return mask;
 }
 
-fn shown_at(kind: u32, mask: u32, position: u32) -> bool {
-    let order = select(0x6543210u, 0x3560241u, kind == 0u);
-    let slot = (order >> (4u * position)) & 0xFu;
-    return ((mask >> slot) & 1u) != 0u;
-}
-
 fn runs(slot: u32, kind: u32, mask: u32) -> u32 {
     var count = 0u;
     var open = false;
     for (var face = 0u; face < 7u; face++) {
         if records[slot].faces[kind * 7u + face] != 0u {
-            let shown = shown_at(kind, mask, face);
+            let shown = ((mask >> face) & 1u) != 0u;
             count += select(0u, 1u, shown && !open);
             open = shown;
         }
@@ -163,7 +157,7 @@ fn write_runs(slot: u32, kind: u32, mask: u32, first: u32, end: u32) -> u32 {
         var shown = false;
         if face < 7u {
             count = records[slot].faces[kind * 7u + face];
-            shown = shown_at(kind, mask, face);
+            shown = ((mask >> face) & 1u) != 0u;
         }
         if face == 7u || (count != 0u && !shown) {
             if len > 0u && at < end {

@@ -85,7 +85,6 @@ struct Run<'a> {
     lod_triangles: u64,
     lod_end: Option<mako_render::LodStats>,
     draw_calls: u64,
-    draw_api_calls: u64,
     visible: u64,
     occluded: u64,
     drawn_quads: u64,
@@ -244,7 +243,6 @@ impl Run<'_> {
         if index >= WARMUP_FRAMES {
             let stats = gfx.renderer.world().stats();
             self.draw_calls += u64::from(stats.draw_calls);
-            self.draw_api_calls += u64::from(stats.draw_api_calls);
             self.visible += u64::from(stats.visible_sections);
             self.occluded += u64::from(stats.occluded_sections);
             self.drawn_quads += stats.drawn_quads;
@@ -341,7 +339,6 @@ pub fn run(
         lod_triangles: 0,
         lod_end: None,
         draw_calls: 0,
-        draw_api_calls: 0,
         visible: 0,
         occluded: 0,
         drawn_quads: 0,
@@ -398,7 +395,6 @@ pub fn run(
         "startup_to_first_frame_ms": app.first_frame_ms,
         "peak_rss_mb": app.peak_rss_kb.map(|kb| kb as f64 / 1024.0),
         "avg_draw_calls": app.draw_calls as f64 / stats_frames,
-        "avg_draw_api_calls": app.draw_api_calls as f64 / stats_frames,
         "avg_visible_sections": app.visible as f64 / stats_frames,
         "avg_occluded_sections": app.occluded as f64 / stats_frames,
         "avg_drawn_quads": app.drawn_quads as f64 / stats_frames,
@@ -426,68 +422,4 @@ pub fn world_for(settings: &Settings) -> (World, Vec<SectionPos>, f64) {
     let ms = start.elapsed().as_secs_f64() * 1e3;
     let positions = crate::terrain::section_positions(&world);
     (world, positions, ms)
-}
-
-#[cfg(test)]
-mod tests {
-    use mako_render::Frustum;
-    use mako_render::mesher::FACE_SLOTS;
-    use mako_render::occlusion::Occlusion;
-    use mako_render::visibility::{facing_mask, for_each_run, layout_mask, layout_position};
-
-    use super::*;
-
-    fn direction_order(pass: usize, counts: &[u32; FACE_SLOTS]) -> [u32; FACE_SLOTS] {
-        std::array::from_fn(|slot| counts[layout_position(pass, slot)])
-    }
-
-    #[test]
-    fn draw_counts_on_the_bench_hills_scene() {
-        let radius = 12;
-        let world = crate::terrain::generate(radius, Scene::Hills);
-        let positions = crate::terrain::section_positions(&world);
-        let meshes = mesh_sections(&world, &positions);
-        let mut occlusion = Occlusion::default();
-        for (pos, mesh) in &meshes {
-            occlusion.record(*pos, mesh.connectivity);
-        }
-        let meshes: Vec<_> = meshes.into_iter().filter(|(_, m)| !m.is_empty()).collect();
-        let total = WARMUP_FRAMES + 3000;
-        let frames = 64;
-        let mut before = [0u64; 3];
-        let mut after = [0u64; 3];
-        let mut visible = 0u64;
-        for i in 0..frames {
-            let camera = camera_at(i * total / frames, total, radius, Scene::Hills);
-            let eye = camera.position;
-            let frustum = Frustum::from_view_proj(&camera.view_proj(1280.0 / 720.0));
-            let reached = occlusion.flood(eye);
-            for (pos, mesh) in &meshes {
-                let min = Vec3::new(pos.x as f32, pos.y as f32, pos.z as f32) * 16.0;
-                let max = min + Vec3::splat(16.0);
-                if !frustum.intersects_aabb(min, max) || reached.is_some_and(|r| !r.contains(*pos))
-                {
-                    continue;
-                }
-                visible += 1;
-                let mask = facing_mask(eye, min, max);
-                let passes = mesh.face_counts.iter().zip(&mut after).zip(&mut before);
-                for (pass, ((counts, after), before)) in passes.enumerate() {
-                    for_each_run(counts, layout_mask(pass, mask), |_, _| *after += 1);
-                    let old = direction_order(pass, counts);
-                    for_each_run(&old, mask, |_, _| *before += 1);
-                }
-            }
-        }
-        let per_frame = |v: u64| v as f64 / frames as f64;
-        println!(
-            "hills radius {radius}: {:.0} visible sections per frame; draws per frame (opaque, cutout, translucent) by direction order {:?}, new order {:?}",
-            per_frame(visible),
-            before.map(per_frame),
-            after.map(per_frame),
-        );
-        assert!(visible > 0);
-        assert!(after.iter().zip(&before).all(|(a, b)| a <= b));
-        assert!(after.iter().sum::<u64>() * 10 < before.iter().sum::<u64>() * 9);
-    }
 }

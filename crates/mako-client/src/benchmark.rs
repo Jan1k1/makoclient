@@ -367,7 +367,6 @@ pub fn report(run: &Run<'_>) -> serde_json::Value {
             "culled_sections": run.world.culled_sections,
             "occluded_sections": run.world.occluded_sections,
             "draw_calls": run.world.draw_calls,
-            "draw_api_calls": run.world.draw_api_calls,
             "drawn_quads": run.world.drawn_quads,
         },
         "far_terrain": {
@@ -605,13 +604,12 @@ pub fn print(run: &Run<'_>, path: Option<&Path>) {
         run.render_distance
     );
     println!(
-        "terrain: {} sections, {} visible, {} occluded, {} quads in {} draws, {} draw calls",
+        "terrain: {} sections, {} visible, {} occluded, {} quads in {} draw calls",
         run.world.sections,
         run.world.visible_sections,
         run.world.occluded_sections,
         run.world.drawn_quads,
-        run.world.draw_calls,
-        run.world.draw_api_calls
+        run.world.draw_calls
     );
     if run.far_distance > 0 {
         println!(

@@ -9,7 +9,6 @@ use crate::biome_colors::{self, BiomeColors, ColumnNoise, Kind};
 use crate::block_models::{self, Model, ModelSet};
 use crate::occlusion::Connectivity;
 use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex, VertexFields};
-use crate::visibility::PASS_SLOT_ORDER;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerrainSettings {
@@ -869,12 +868,26 @@ impl Mesher {
     }
 
     fn finish(&self, connectivity: Connectivity) -> SectionMesh {
-        let Some((vertices, counts, face_counts)) = pack_lists(&self.lists) else {
+        let mut counts = [0u32; 3];
+        let mut face_counts = [[0u32; FACE_SLOTS]; 3];
+        let mut total = 0;
+        for (pass, lists) in self.lists.iter().enumerate() {
+            for (face, list) in lists.iter().enumerate() {
+                face_counts[pass][face] = list.len() as u32;
+                counts[pass] += list.len() as u32;
+                total += list.len();
+            }
+        }
+        if total == 0 {
             return SectionMesh {
                 connectivity,
                 ..SectionMesh::default()
             };
-        };
+        }
+        let mut vertices = Vec::with_capacity(total);
+        for list in self.lists.iter().flatten() {
+            vertices.extend_from_slice(list);
+        }
         SectionMesh {
             vertices,
             counts,
@@ -883,32 +896,6 @@ impl Mesher {
             tints: self.tinter.palette,
         }
     }
-}
-
-pub(crate) type PackedLists = (Vec<PackedVertex>, [u32; 3], [[u32; FACE_SLOTS]; 3]);
-
-pub(crate) fn pack_lists(lists: &[[Vec<PackedVertex>; FACE_SLOTS]; 3]) -> Option<PackedLists> {
-    let mut counts = [0u32; 3];
-    let mut face_counts = [[0u32; FACE_SLOTS]; 3];
-    let mut total = 0;
-    for (pass, lists) in lists.iter().enumerate() {
-        for (position, &slot) in PASS_SLOT_ORDER[pass].iter().enumerate() {
-            let len = lists[slot].len();
-            face_counts[pass][position] = len as u32;
-            counts[pass] += len as u32;
-            total += len;
-        }
-    }
-    if total == 0 {
-        return None;
-    }
-    let mut vertices = Vec::with_capacity(total);
-    for (lists, order) in lists.iter().zip(PASS_SLOT_ORDER) {
-        for slot in order {
-            vertices.extend_from_slice(&lists[slot]);
-        }
-    }
-    Some((vertices, counts, face_counts))
 }
 
 fn face_slot(face: usize, tops: &[[u32; 2]; 2]) -> usize {
@@ -1185,7 +1172,6 @@ mod tests {
 
     use super::*;
     use crate::vertex::{VertexFields, corner_uv};
-    use crate::visibility::layout_position;
 
     const STONE: BlockState = BlockState::new(1, 0);
     const GLASS: BlockState = BlockState::new(20, 0);
@@ -2058,14 +2044,8 @@ mod tests {
         // The face between the two leaves is drawn once, in the slot that is always drawn.
         assert_eq!(fancy.quad_count(), 11);
         assert_eq!(fancy.counts, [0, 44, 0]);
-        assert_eq!(
-            fancy.face_counts[PASS_CUTOUT][layout_position(PASS_CUTOUT, FACE_CROSS as usize)],
-            4
-        );
-        assert_eq!(
-            fancy.face_counts[PASS_CUTOUT][layout_position(PASS_CUTOUT, 5)],
-            4
-        );
+        assert_eq!(fancy.face_counts[PASS_CUTOUT][FACE_CROSS as usize], 4);
+        assert_eq!(fancy.face_counts[PASS_CUTOUT][5], 4);
         assert_eq!(fast.quad_count(), 10);
         assert_eq!(fast.counts, [40, 0, 0]);
     }
@@ -2307,10 +2287,7 @@ mod tests {
         w.set_block(3, 3, 3, BlockState::new(50, 5));
         let m = mesh_models(&w);
         assert_eq!(m.counts, [0, 4, 0]);
-        assert_eq!(
-            m.face_counts[PASS_CUTOUT][layout_position(PASS_CUTOUT, FACE_CROSS as usize)],
-            4
-        );
+        assert_eq!(m.face_counts[PASS_CUTOUT][FACE_CROSS as usize], 4);
         assert!(m.vertices.iter().all(|v| v.is_model()));
         let first = model_fields(&m)[0];
         let (bx, by, bz) = (
