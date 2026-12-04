@@ -1,4 +1,5 @@
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
 use std::time::Instant;
 
 use mako_import::HintState;
@@ -20,7 +21,7 @@ use crate::hud_mods::{self, HudFrame};
 use crate::importer::{self, Importer, Status};
 use crate::keybinds::{RESERVED_CODE, bind_label, code_label};
 use crate::menu_theme::Palette;
-use crate::mod_preview::{self, FloatCape, HealthPreview, LockerPreview};
+use crate::mod_preview::{self, FloatCape, FloatHat, HealthPreview, LockerPreview};
 use crate::mods::Mods;
 use crate::peakstone_mods::{self, Area};
 use crate::smooth_scroll::{SmoothScroll, wheel_lines};
@@ -710,6 +711,7 @@ enum Hit {
     TabLocker,
     LockerStage,
     LockerTab(usize),
+    Hat(usize),
     CapeButton(CapeChoice),
     Cape(CapeChoice),
     StoreEquip(usize),
@@ -853,6 +855,7 @@ impl Hit {
                 | Self::ClaimSend
                 | Self::Redeem
                 | Self::LockerTab(_)
+                | Self::Hat(_)
                 | Self::CapeButton(_)
                 | Self::Cape(_)
                 | Self::EditHud
@@ -1095,6 +1098,9 @@ pub struct ModMenu {
     locker_tab: usize,
     locker_preview: Option<LockerPreview>,
     float_capes: Vec<FloatCape>,
+    float_hats: Vec<FloatHat>,
+    locker_hat: Option<Arc<str>>,
+    preview_hat: Option<Arc<str>>,
     cape_clock: f32,
     cape_hover: Vec<(CapeChoice, f32)>,
     drawer_pinned: bool,
@@ -2258,6 +2264,9 @@ impl ModMenu {
             locker_tab: 0,
             locker_preview: None,
             float_capes: Vec::new(),
+            float_hats: Vec::new(),
+            locker_hat: None,
+            preview_hat: None,
             cape_clock: 0.0,
             cape_hover: Vec::new(),
             drawer_pinned: false,
@@ -2315,6 +2324,18 @@ impl ModMenu {
 
     pub fn take_save(&mut self) -> bool {
         self.slider.is_none() && std::mem::take(&mut self.pending_save)
+    }
+
+    pub fn floating_hats(&self) -> &[FloatHat] {
+        &self.float_hats
+    }
+
+    pub fn preview_hat(&self) -> Option<&str> {
+        self.preview_hat.as_deref()
+    }
+
+    pub fn set_locker_tab(&mut self, tab: usize) {
+        self.locker_tab = tab;
     }
 
     pub fn floating_capes(&self) -> &[FloatCape] {
@@ -2922,6 +2943,7 @@ impl ModMenu {
             self.locker_pick = crate::cosmetics::effective();
             self.locker_yaw = locker::START_YAW;
             self.locker_tab = 0;
+            self.locker_hat = crate::model_cosmetics::hat();
         }
         self.hub_opacity = 1.0;
         self.hub_tick = None;
@@ -3727,7 +3749,7 @@ impl ModMenu {
             Hit::StoreTab(n) => {
                 self.store_view = match n {
                     0 => StoreView::Home,
-                    1 => StoreView::Explore,
+                    1 | 4 => StoreView::Explore,
                     2 => StoreView::Collections,
                     _ => StoreView::Creators,
                 };
@@ -3751,6 +3773,18 @@ impl ModMenu {
             Hit::LockerTab(n) => {
                 self.locker_tab = n;
                 self.list_scroll.reset();
+            }
+            Hit::Hat(n) => {
+                let key = n.checked_sub(1).and_then(|at| {
+                    crate::model_cosmetics::items()
+                        .get(at)
+                        .map(|m| m.item.clone())
+                });
+                self.locker_hat = key.clone();
+                if key.as_deref().is_none_or(locker::hat_unlocked) {
+                    crate::model_cosmetics::set_hat(key.as_deref());
+                    self.pending_save = true;
+                }
             }
             Hit::LockerStage => {
                 self.locker_drag = Some((self.cursor.0, self.locker_yaw));
@@ -3777,7 +3811,8 @@ impl ModMenu {
                 }
             }
             Hit::StoreEquip(i) => {
-                if let Some(cape) = crate::store::items()
+                let items = crate::store::items();
+                if let Some(cape) = items
                     .get(i)
                     .filter(|item| item.owned())
                     .and_then(|item| item.cape)
@@ -3788,6 +3823,16 @@ impl ModMenu {
                         cape
                     };
                     crate::cosmetics::set(next);
+                    outcome.save_settings = true;
+                } else if let Some(hat) = i
+                    .checked_sub(items.len())
+                    .and_then(|at| crate::model_cosmetics::items().get(at).cloned())
+                    .filter(|hat| {
+                        crate::cosmetics::owned().is_some_and(|owned| owned.has(&hat.item))
+                    })
+                {
+                    let worn = crate::model_cosmetics::hat().is_some_and(|now| now == hat.item);
+                    crate::model_cosmetics::set_hat(if worn { None } else { Some(&*hat.item) });
                     outcome.save_settings = true;
                 }
             }
@@ -4043,6 +4088,8 @@ impl ModMenu {
     ) -> Option<HealthPreview> {
         self.locker_preview = None;
         self.float_capes.clear();
+        self.float_hats.clear();
+        self.preview_hat = None;
         if !self.open {
             return None;
         }

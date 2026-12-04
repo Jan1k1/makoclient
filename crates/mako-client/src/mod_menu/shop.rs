@@ -9,10 +9,71 @@ use super::locker::{
 use super::{
     Hit, ModMenu, STORE_BUTTON_H, STORE_CLAIM_H, STORE_CLAIM_W, StoreView, TEXT, alpha, fit, wrap,
 };
-use crate::cosmetics::CapeChoice;
+use crate::cosmetics::{CapeChoice, ItemMeta, Source};
 use crate::mod_preview::LockerPreview;
 use crate::store::{Item, Offer};
 use crate::widgets::Rect;
+
+struct Entry {
+    name: Arc<str>,
+    about: Arc<str>,
+    offer: Offer,
+    cape: Option<CapeChoice>,
+    hat: Option<Arc<str>>,
+    owned: bool,
+    equipped: bool,
+    meta: Option<ItemMeta>,
+    short: Arc<str>,
+}
+
+fn entry_total(items: &[Item]) -> usize {
+    items.len() + crate::model_cosmetics::items().len()
+}
+
+fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
+    if let Some(item) = items.get(index) {
+        let owned = item.owned();
+        let short = match item.cape {
+            Some(cape) if owned => cape.hint(),
+            Some(cape) => cape.locked_hint(),
+            None => Arc::from(item.note()),
+        };
+        return Some(Entry {
+            name: item.name.clone(),
+            about: item.about.clone(),
+            offer: item.offer,
+            cape: item.cape,
+            hat: None,
+            owned,
+            equipped: owned && item.cape.is_some_and(|c| crate::cosmetics::current() == c),
+            meta: item.cape.and_then(|cape| cape.meta()),
+            short,
+        });
+    }
+    let hats = crate::model_cosmetics::items();
+    let hat = hats.get(index.checked_sub(items.len())?)?;
+    let owned = crate::cosmetics::owned().is_some_and(|owned| owned.has(&hat.item));
+    let offer = match (hat.meta.source, hat.meta.price_coins) {
+        (Source::Coins, Some(price)) => Offer::Coins(price),
+        (Source::Free, _) => Offer::Free,
+        _ => Offer::Code,
+    };
+    Some(Entry {
+        name: hat.label.clone(),
+        about: hat.about.clone(),
+        offer,
+        cape: None,
+        hat: Some(hat.item.clone()),
+        owned,
+        equipped: crate::model_cosmetics::effective_hat().as_deref() == Some(&*hat.item),
+        meta: Some(hat.meta.clone()),
+        short: if owned {
+            hat.hint.clone()
+        } else {
+            hat.locked.clone()
+        },
+    })
+}
 
 const BAR_H: f32 = 14.0;
 const ROW_GAP: f32 = 4.0;
@@ -24,9 +85,8 @@ const CORNER_INSET: f32 = 3.0;
 const CELL_W: f32 = 58.0;
 const CELL_THUMB: f32 = 32.0;
 const TABS: [&str; 4] = ["Home", "Explore", "Collections", "Creators"];
-const SOON: [(&str, usize); 6] = [
+const SOON: [(&str, usize); 5] = [
     ("Wings", 1),
-    ("Hats", 2),
     ("Bodywear", 5),
     ("Pets", 4),
     ("Emotes", 3),
@@ -252,6 +312,8 @@ impl ModMenu {
             0.5,
         );
         x += w + 14.0;
+        ui.text(x, top, "Hats", size, Weight::SemiBold, rgb(TEXT));
+        x += ui.text_width("Hats", size, Weight::SemiBold) + 14.0;
         for (label, _) in SOON {
             ui.text(
                 x,
@@ -385,45 +447,54 @@ impl ModMenu {
         let (name_size, sub_size) = (5.4, 4.2);
         let height = CELL_THUMB + 4.0 + ui.line_height(name_size) + ui.line_height(sub_size);
         let cape = items.iter().rev().find_map(|item| item.cape);
+        let hats = crate::model_cosmetics::items();
         let mut x = view.x;
-        let live = Rect::new(x, y, CELL_W, height);
-        if let Some(cape) = cape {
+        let ty = y + CELL_THUMB + 4.0;
+        for (n, label) in ["Capes", "Hats"].into_iter().enumerate() {
+            let live = Rect::new(x, y, CELL_W, height);
             let thumb = Rect::new(
                 x + (CELL_W - CELL_THUMB * 0.8) / 2.0,
                 y,
                 CELL_THUMB * 0.8,
                 CELL_THUMB,
             );
-            self.cape_thumb(ui, cape, thumb, view, 1.3, gui_scale, true);
+            if n == 0 {
+                if let Some(cape) = cape {
+                    self.cape_thumb(ui, cape, thumb, view, 1.3, gui_scale, true);
+                }
+            } else if let Some(hat) = hats.first() {
+                let key = hat.item.clone();
+                self.hat_thumb(ui, &key, thumb, view, (2.2, false), gui_scale);
+            }
+            let hit = Hit::StoreTab(if n == 0 { 1 } else { 4 });
+            let color = if self.is_hovered(hit) {
+                self.palette.accent_text
+            } else {
+                rgb(TEXT)
+            };
+            let label_w = ui.text_width(label, name_size, Weight::SemiBold);
+            ui.text(
+                x + (CELL_W - label_w) / 2.0,
+                ty,
+                label,
+                name_size,
+                Weight::SemiBold,
+                color,
+            );
+            let count = if n == 0 { items.len() } else { hats.len() };
+            let sub = format!("{count} items");
+            let sub_w = ui.text_width(&sub, sub_size, Weight::Regular);
+            ui.text(
+                x + (CELL_W - sub_w) / 2.0,
+                ty + ui.line_height(name_size),
+                &sub,
+                sub_size,
+                Weight::Regular,
+                self.palette.muted,
+            );
+            self.push(live, hit);
+            x += CELL_W;
         }
-        let hit = Hit::StoreTab(1);
-        let color = if self.is_hovered(hit) {
-            self.palette.accent_text
-        } else {
-            rgb(TEXT)
-        };
-        let ty = y + CELL_THUMB + 4.0;
-        let label_w = ui.text_width("Capes", name_size, Weight::SemiBold);
-        ui.text(
-            x + (CELL_W - label_w) / 2.0,
-            ty,
-            "Capes",
-            name_size,
-            Weight::SemiBold,
-            color,
-        );
-        let sub = format!("{} items", items.len());
-        let sub_w = ui.text_width(&sub, sub_size, Weight::Regular);
-        ui.text(
-            x + (CELL_W - sub_w) / 2.0,
-            ty + ui.line_height(name_size),
-            &sub,
-            sub_size,
-            Weight::Regular,
-            self.palette.muted,
-        );
-        self.push(live, hit);
-        x += CELL_W;
         let dim = alpha(self.palette.muted, 0.45);
         for (label, kind) in SOON {
             category_icon(ui, kind, (x + CELL_W / 2.0, y + CELL_THUMB / 2.0), 9.0, dim);
@@ -450,16 +521,15 @@ impl ModMenu {
         y + height
     }
 
-    fn offer_pill(&self, item: &Item) -> (Cow<'static, str>, Color, PillIcon) {
+    fn offer_pill(&self, entry: &Entry) -> (Cow<'static, str>, Color, PillIcon) {
         let accent = self.palette.accent_text;
-        let equipped = item.owned() && item.cape.is_some_and(|c| crate::cosmetics::current() == c);
-        if equipped {
+        if entry.equipped {
             return (Cow::Borrowed("Equipped"), accent, PillIcon::Check);
         }
-        if item.owned() {
+        if entry.owned {
             return (Cow::Borrowed("Owned"), accent, PillIcon::Check);
         }
-        match item.offer {
+        match entry.offer {
             Offer::Code => (Cow::Borrowed("Code"), self.palette.muted, PillIcon::Lock),
             Offer::Free => (Cow::Borrowed("Free"), accent, PillIcon::Check),
             Offer::Coins(amount) => (Cow::Owned(amount.to_string()), rgb(COIN), PillIcon::Coin),
@@ -476,7 +546,8 @@ impl ModMenu {
     ) -> f32 {
         let columns = if view.w >= TWO_COLUMNS_W { 2 } else { 1 };
         let row_w = (view.w - 4.0 - (columns - 1) as f32 * ROW_GAP) / columns as f32;
-        for (n, item) in items.iter().enumerate() {
+        let total = entry_total(items);
+        for n in 0..total {
             let row = Rect::new(
                 view.x + (n % columns) as f32 * (row_w + ROW_GAP),
                 y + (n / columns) as f32 * (ROW_HEIGHT + ROW_GAP),
@@ -487,33 +558,30 @@ impl ModMenu {
             if cut || row.y + row.h < view.y || row.y > view.y + view.h {
                 continue;
             }
-            let owned = item.owned();
-            let equipped = owned && item.cape.is_some_and(|c| crate::cosmetics::current() == c);
-            let (text, color, icon) = self.offer_pill(item);
-            let short: Arc<str> = match item.cape {
-                Some(cape) if owned => cape.hint(),
-                Some(cape) => cape.locked_hint(),
-                None => Arc::from(item.note()),
+            let Some(entry) = entry_at(items, n) else {
+                continue;
             };
+            let (text, color, icon) = self.offer_pill(&entry);
             let spec = CapeRow {
                 hit: Hit::StoreCard(n),
-                choice: item.cape.unwrap_or(CapeChoice::NONE),
-                name: &item.name,
-                status: &short,
+                choice: entry.cape.unwrap_or(CapeChoice::NONE),
+                name: &entry.name,
+                status: &entry.short,
                 status_color: alpha(self.palette.muted, 0.8),
                 pill: Some(Pill {
                     text: &text,
                     color,
                     icon,
                 }),
+                hat: entry.hat.clone(),
                 selected: false,
-                equipped,
-                open: owned,
+                equipped: entry.equipped,
+                open: entry.owned,
                 phase: n as f32 * 1.7,
             };
             self.draw_cape_row(ui, row, view, &spec, gui_scale);
         }
-        y + items.len().div_ceil(columns) as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP
+        y + total.div_ceil(columns) as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP
     }
 
     fn back_link(&mut self, ui: &mut Ui, x: f32, y: f32) {
@@ -542,7 +610,7 @@ impl ModMenu {
         gui_scale: f32,
     ) {
         self.back_link(ui, view.x + 1.0, view.y);
-        let Some(item) = items.get(index) else {
+        let Some(item) = entry_at(items, index) else {
             return;
         };
         let top = view.y + ui.line_height(5.4) + 6.0;
@@ -554,7 +622,7 @@ impl ModMenu {
             left_w,
             (view.y + view.h - top - toolbar_h - 6.0).max(0.0),
         );
-        if let Some(cape) = item.cape {
+        if item.cape.is_some() || item.hat.is_some() {
             let model_h = (model.h * 0.9).min(model.w * 1.6) * self.store_zoom;
             self.push(model, Hit::LockerStage);
             self.locker_preview = Some(LockerPreview::new(
@@ -562,9 +630,13 @@ impl ModMenu {
                 (model.x + model.w / 2.0, model.y + model.h * 0.96),
                 model_h,
                 self.locker_yaw,
-                cape,
+                item.cape.unwrap_or_else(crate::cosmetics::effective),
                 gui_scale,
             ));
+            self.preview_hat = item
+                .hat
+                .clone()
+                .or_else(crate::model_cosmetics::effective_hat);
         }
         let buttons = [
             (Hit::PreviewZoom(-1), "-", 14.0),
@@ -583,7 +655,7 @@ impl ModMenu {
         let x = view.x + left_w + 18.0;
         let w = (view.w - left_w - 18.0 - 4.0).max(60.0);
         let mut y = top;
-        let owned = item.owned();
+        let owned = item.owned;
         if !owned {
             let strip = Rect::new(x, y, w, 13.0);
             let hit = Hit::StoreCoins;
@@ -617,7 +689,7 @@ impl ModMenu {
             self.push(strip, hit);
             y += strip.h + 8.0;
         }
-        let meta = item.cape.and_then(|cape| cape.meta());
+        let meta = item.meta.clone();
         let by = meta
             .as_ref()
             .and_then(|meta| meta.creator.clone())
@@ -665,7 +737,7 @@ impl ModMenu {
         let by_name = fit(ui, by, 5.0, Weight::SemiBold, (w - d - 20.0).max(20.0));
         ui.text(by_x, by_y, &by_name, 5.0, Weight::SemiBold, rgb(TEXT));
         y += d + 6.0;
-        let (text, color, icon) = self.offer_pill(item);
+        let (text, color, icon) = self.offer_pill(&item);
         let price = match (owned, item.offer) {
             (false, Offer::Code) => "Code only",
             _ => text.as_ref(),
@@ -693,7 +765,8 @@ impl ModMenu {
             Offer::Free => Cow::Borrowed("Free"),
             Offer::Coins(amount) => Cow::Owned(format!("{amount} coins")),
         };
-        y = self.detail_row(ui, x, y, "Category", "Cape");
+        let category = if item.hat.is_some() { "Hat" } else { "Cape" };
+        y = self.detail_row(ui, x, y, "Category", category);
         if let Some(added) = meta.as_ref().and_then(|meta| meta.added.as_deref()) {
             y = self.detail_row(ui, x, y, "Released", added);
         }
@@ -727,32 +800,42 @@ impl ModMenu {
         y += 6.0;
 
         let more_h = 14.0 + 26.0;
-        let others = items
-            .iter()
-            .enumerate()
-            .filter(|(n, i)| *n != index && i.cape.is_some())
-            .take(4);
-        for (n, (other, entry)) in others.enumerate() {
-            let Some(cape) = entry.cape else { continue };
-            if y + more_h > foot - 4.0 {
+        let mut shown = 0;
+        for other in 0..entry_total(items) {
+            if shown >= 4 || y + more_h > foot - 4.0 {
                 break;
             }
-            if n == 0 {
+            if other == index {
+                continue;
+            }
+            let Some(entry) = entry_at(items, other) else {
+                continue;
+            };
+            if entry.hat.is_some() != item.hat.is_some() {
+                continue;
+            }
+            if shown == 0 {
                 ui.text(x, y, "More like this", 5.4, Weight::SemiBold, rgb(TEXT));
             }
-            let cell = Rect::new(x + n as f32 * 34.0, y + 14.0, 22.0, 26.0);
+            let cell = Rect::new(x + shown as f32 * 34.0, y + 14.0, 22.0, 26.0);
             let zone = Rect::new(cell.x - 4.0, cell.y - 1.0, cell.w + 8.0, cell.h + 2.0);
             let hit = Hit::StoreCard(other);
             if self.is_hovered(hit) {
                 ui.rect(zone.x, zone.y, zone.w, zone.h, alpha(rgb(TEXT), 0.06), 5.0);
             }
-            self.cape_thumb(ui, cape, cell, view, 2.1 + n as f32, gui_scale, true);
+            let phase = 2.1 + shown as f32;
+            if let Some(hat) = &entry.hat {
+                self.hat_thumb(ui, hat, cell, view, (phase, false), gui_scale);
+            } else if let Some(cape) = entry.cape {
+                self.cape_thumb(ui, cape, cell, view, phase, gui_scale, true);
+            }
             self.push(zone, hit);
+            shown += 1;
         }
 
         let button = Rect::new(x, foot, w, STORE_BUTTON_H);
-        let equipped = owned && item.cape.is_some_and(|c| crate::cosmetics::current() == c);
-        if owned && item.cape.is_some() {
+        let equipped = item.equipped;
+        if owned && (item.cape.is_some() || item.hat.is_some()) {
             let label = if equipped { "Take off" } else { "Equip" };
             self.button(ui, button, Hit::StoreEquip(index), label, !equipped);
         } else if item.offer == Offer::Code {

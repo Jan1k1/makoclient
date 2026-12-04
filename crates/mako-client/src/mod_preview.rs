@@ -419,6 +419,41 @@ impl FloatCape {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct FloatHat {
+    item: std::sync::Arc<str>,
+    anchor: (f32, f32),
+    height: f32,
+    yaw: f32,
+}
+
+impl FloatHat {
+    pub fn new(
+        ui: &Ui,
+        (x, y): (f32, f32),
+        height: f32,
+        yaw: f32,
+        item: std::sync::Arc<str>,
+        gui_scale: f32,
+    ) -> Self {
+        let factor = ui.scale() / gui_scale;
+        Self {
+            item,
+            anchor: (x * factor, y * factor),
+            height: height * factor,
+            yaw,
+        }
+    }
+
+    pub fn item(&self) -> &str {
+        &self.item
+    }
+
+    pub fn draw(&self, mesh: &mut EntityMesh, worn: &mako_render::WornModel) {
+        mesh.floating_model(worn, self.anchor, self.height, self.yaw);
+    }
+}
+
 fn hit_colour(p: &mut Painter, mods: &Mods) {
     let id = mako_mods::HIT_COLOUR;
     let strength = number(mods, id, "strength", 30.0) / 100.0;

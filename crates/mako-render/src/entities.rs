@@ -17,10 +17,10 @@ use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
 use crate::hearts::{self, HeartBar};
 use crate::player_model::{
     ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CapeSwing, INVENTORY_DEPTH,
-    InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose, Skeleton, SkinBox, armour_boxes,
-    armour_layer, box_faces, cape_matrix, corpse_root_matrix, display_matrix, entity_shade,
-    hand_matrix, inventory_light, inventory_matrix, old_held_matrix, render_feet, root_matrix,
-    skin_boxes, sleep_root_matrix,
+    InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose, Skeleton, SkinBox,
+    armour_boxes, armour_layer, box_faces, cape_matrix, corpse_root_matrix, display_matrix,
+    entity_shade, hand_matrix, inventory_light, inventory_matrix, old_held_matrix, render_feet,
+    root_matrix, skin_boxes, sleep_root_matrix,
 };
 use crate::queue_gate::GatedQueue;
 use crate::ui::Color;
@@ -43,6 +43,8 @@ pub const SHEET_HEIGHT: u32 = BANNER_TOP + BANNER_BAND_HEIGHT;
 const _: () = assert!(SHEET_HEIGHT <= 8192);
 pub const HD_CAPES: u16 = 3;
 const FLOATING_CAPE_STRIPS: usize = 8;
+const FLOATING_MODEL_SPAN: f32 = 1.6;
+const FLOATING_MODEL_RISE: f32 = 0.6;
 const FLOATING_CAPE_HALF: f32 = 0.5;
 const FLOATING_CAPE_BACK: f32 = 0.125;
 
@@ -795,6 +797,24 @@ impl EntityMesh {
     ) {
         let look = InventoryLook::new(mouse_dx, mouse_dy);
         self.posed_player(player, anchor, look, scale, held, crown);
+    }
+
+    pub fn floating_model(&mut self, worn: &WornModel, anchor: (f32, f32), height: f32, yaw: f32) {
+        let look = InventoryLook {
+            body_yaw: yaw,
+            head_yaw: 0.0,
+            head_pitch: 0.0,
+            tilt: 0.0,
+        };
+        let gui = inventory_matrix(
+            anchor.0,
+            anchor.1,
+            height * FLOATING_MODEL_SPAN / MODEL_SCALE,
+            look,
+        );
+        let centre = Mat4::from_translation(Vec3::new(0.0, MODEL_LIFT + FLOATING_MODEL_RISE, 0.0));
+        let matrix = gui * root_matrix(Vec3::ZERO, yaw, false) * centre;
+        self.cosmetic_model(&worn.model, worn.texture, matrix, inventory_light(), 0.0);
     }
 
     pub fn floating_cape(&mut self, cape: &FloatingCape) {

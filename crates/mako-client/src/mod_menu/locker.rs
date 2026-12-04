@@ -8,17 +8,18 @@ use super::{
     outline, poly, ring,
 };
 use crate::cosmetics::{self, CapeChoice};
-use crate::mod_preview::{FloatCape, LockerPreview};
+use crate::mod_preview::{FloatCape, FloatHat, LockerPreview};
 use crate::mods::Mods;
 use crate::store::{CAPE_H, CAPE_W, Offer};
 use crate::widgets::Rect;
 
-pub(super) const TABS: [(&str, Glyph); 1] = [("Capes", Glyph::Locker)];
+pub(super) const TABS: [(&str, Glyph); 2] = [("Capes", Glyph::Locker), ("Hats", Glyph::Locker)];
+const TAB_ICONS: [usize; 2] = [0, 2];
 pub(super) const START_YAW: f32 = 155.0;
 pub(super) const SPIN_DEGREES: f32 = 14.0;
 pub(super) const DRAG_DEGREES: f32 = 0.8;
 
-const SOON_TOP: [&str; 4] = ["Wings", "Hats", "Emotes", "Badges"];
+const SOON_TOP: [(&str, usize); 3] = [("Wings", 1), ("Emotes", 3), ("Badges", 4)];
 const SOON_BOTTOM: &str = "Outfits";
 const CATEGORY_W: f32 = 88.0;
 const CATEGORY_H: f32 = 17.0;
@@ -56,8 +57,15 @@ pub(super) fn cape_action(choice: CapeChoice, owned: Option<&cosmetics::Owned>) 
     }
 }
 
+pub(super) fn hat_unlocked(item: &str) -> bool {
+    cosmetics::owned().is_none_or(|owned| owned.has(item))
+}
+
 pub(super) fn count(tab: usize) -> usize {
-    items(tab).len()
+    match tab {
+        0 => items(0).len(),
+        _ => crate::model_cosmetics::items().len() + 1,
+    }
 }
 
 fn items(tab: usize) -> Arc<[CapeChoice]> {
@@ -210,6 +218,7 @@ pub(super) struct CapeRow<'a> {
     pub status: &'a str,
     pub status_color: Color,
     pub pill: Option<Pill<'a>>,
+    pub hat: Option<Arc<str>>,
     pub selected: bool,
     pub equipped: bool,
     pub open: bool,
@@ -273,6 +282,78 @@ impl ModMenu {
             choice,
             gui_scale,
         ));
+    }
+
+    pub(super) fn hat_thumb(
+        &mut self,
+        ui: &mut Ui,
+        hat: &Arc<str>,
+        rect: Rect,
+        view: Rect,
+        (phase, hot): (f32, bool),
+        gui_scale: f32,
+    ) {
+        let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        if rect.y >= view.y && rect.y + rect.h <= view.y + view.h {
+            let clock = self.cape_clock;
+            let bob = (clock * 1.3 + phase).sin() * rect.h * BOB;
+            let sway = (clock * 0.55 + phase).sin() * SWAY_DEGREES;
+            let yaw = if hot { 0.0 } else { sway };
+            self.float_hats.push(FloatHat::new(
+                ui,
+                (center.0, center.1 + bob),
+                rect.h * 0.8,
+                yaw,
+                hat.clone(),
+                gui_scale,
+            ));
+        } else {
+            cosmetics_icon(ui, center, (rect.h * 0.16).max(3.0), self.palette.muted);
+        }
+    }
+
+    fn draw_hat_row(
+        &mut self,
+        ui: &mut Ui,
+        row: Rect,
+        view: Rect,
+        n: usize,
+        hats: &[Arc<crate::model_cosmetics::ModelItem>],
+        gui_scale: f32,
+    ) {
+        let muted = self.palette.muted;
+        let worn = crate::model_cosmetics::effective_hat();
+        let item = n.checked_sub(1).and_then(|at| hats.get(at));
+        let (label, key) = match item {
+            Some(item) => (item.label.clone(), Some(item.item.clone())),
+            None => (Arc::<str>::from("No hat"), None),
+        };
+        let open = key.as_deref().is_none_or(hat_unlocked);
+        let equipped = key.as_deref() == worn.as_deref();
+        let (status, color) = if equipped {
+            (Arc::<str>::from("Equipped"), self.palette.accent_text)
+        } else if !open {
+            let locked = item.map_or_else(|| Arc::<str>::from(""), |item| item.locked.clone());
+            (locked, alpha(muted, 0.8))
+        } else if let Some(item) = item {
+            (item.hint.clone(), alpha(muted, 0.8))
+        } else {
+            (Arc::<str>::from("Wear no hat"), alpha(muted, 0.8))
+        };
+        let spec = CapeRow {
+            hit: Hit::Hat(n),
+            choice: CapeChoice::NONE,
+            name: &label,
+            status: &status,
+            status_color: color,
+            pill: None,
+            hat: key,
+            selected: self.locker_hat.as_deref() == item.map(|item| &*item.item),
+            equipped,
+            open,
+            phase: n as f32 * 1.7 + 0.8,
+        };
+        self.draw_cape_row(ui, row, view, &spec, gui_scale);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -383,15 +464,20 @@ impl ModMenu {
         }
         let thumb_h = row.h - 4.0;
         let thumb = Rect::new(row.x + 8.0, row.y + 2.0, thumb_h * 0.78, thumb_h);
-        self.cape_thumb(
-            ui,
-            spec.choice,
-            thumb,
-            view,
-            spec.phase,
-            gui_scale,
-            spec.open,
-        );
+        if let Some(hat) = &spec.hat {
+            let hot = self.is_hovered(spec.hit);
+            self.hat_thumb(ui, hat, thumb, view, (spec.phase, hot), gui_scale);
+        } else {
+            self.cape_thumb(
+                ui,
+                spec.choice,
+                thumb,
+                view,
+                spec.phase,
+                gui_scale,
+                spec.open,
+            );
+        }
         if !spec.open {
             lock_icon(ui, (thumb.x + thumb.w - 1.0, thumb.y + 3.0), 2.0, muted);
         }
@@ -470,7 +556,8 @@ impl ModMenu {
             } else {
                 muted
             };
-            category_icon(ui, i, (row.x + 9.0, row.y + row.h / 2.0), 4.6, color);
+            let kind = TAB_ICONS[i.min(TAB_ICONS.len() - 1)];
+            category_icon(ui, kind, (row.x + 9.0, row.y + row.h / 2.0), 4.6, color);
             let ty = row.y + (row.h - ui.line_height(5.8)) / 2.0;
             ui.text(row.x + 18.0, ty, label, 5.8, Weight::SemiBold, color);
             let number = count(i).saturating_sub(1).to_string();
@@ -487,9 +574,9 @@ impl ModMenu {
             self.push(row, hit);
             y += CATEGORY_H + 2.0;
         }
-        for (n, label) in SOON_TOP.into_iter().enumerate() {
+        for (label, kind) in SOON_TOP {
             let row = Rect::new(col.x, y, col.w, CATEGORY_H);
-            self.draw_soon_row(ui, row, label, n + 1);
+            self.draw_soon_row(ui, row, label, kind);
             y += CATEGORY_H + 2.0;
         }
         let bottom = col.y + col.h - CATEGORY_H;
@@ -497,7 +584,7 @@ impl ModMenu {
             ui,
             Rect::new(col.x, bottom.max(y), col.w, CATEGORY_H),
             SOON_BOTTOM,
-            SOON_TOP.len() + 1,
+            5,
         );
     }
 
@@ -524,15 +611,21 @@ impl ModMenu {
         let list = Rect::new(col.x, col.y, col.w, (col.h - footer_h - 4.0).max(0.0));
         let tab = self.locker_tab.min(TABS.len() - 1);
         let choices = items(tab);
+        let hats = crate::model_cosmetics::items();
+        let total = if tab == 0 {
+            choices.len()
+        } else {
+            hats.len() + 1
+        };
         let columns = if list.w >= TWO_COLUMNS_W { 2 } else { 1 };
         let row_w = (list.w - 4.0 - (columns - 1) as f32 * ROW_GAP) / columns as f32;
-        let lines = choices.len().div_ceil(columns);
+        let lines = total.div_ceil(columns);
         let content = (lines as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP).max(0.0);
         self.list_scroll.set_max(content - list.h);
         let offset = self.list_scroll.offset();
         let equipped = cosmetics::effective();
         self.set_clip(ui, Some(list));
-        for (n, &choice) in choices.iter().enumerate() {
+        for n in 0..total {
             let row = Rect::new(
                 list.x + (n % columns) as f32 * (row_w + ROW_GAP),
                 list.y + (n / columns) as f32 * (ROW_HEIGHT + ROW_GAP) - offset,
@@ -542,6 +635,13 @@ impl ModMenu {
             if row.y + row.h < list.y || row.y > list.y + list.h {
                 continue;
             }
+            if tab != 0 {
+                self.draw_hat_row(ui, row, list, n, &hats, gui_scale);
+                continue;
+            }
+            let Some(&choice) = choices.get(n) else {
+                continue;
+            };
             let open = cosmetics::unlocked(choice);
             let is_equipped = choice == equipped;
             let (status, color) = if is_equipped {
@@ -566,6 +666,7 @@ impl ModMenu {
                 status: &status,
                 status_color: color,
                 pill: None,
+                hat: None,
                 selected: choice == self.locker_pick,
                 equipped: is_equipped,
                 open,
@@ -616,13 +717,35 @@ impl ModMenu {
 
     fn draw_locker_stage(&mut self, ui: &mut Ui, stage: Rect, gui_scale: f32, allowed: bool) {
         let muted = self.palette.muted;
+        let hats_tab = self.locker_tab == 1;
         let shown = match self.hovered {
-            Some(Hit::Cape(choice)) => choice,
+            Some(Hit::Cape(choice)) if !hats_tab => choice,
+            _ if hats_tab => cosmetics::effective(),
             _ => self.locker_pick,
         };
-        let open = cosmetics::unlocked(shown);
+        let shown_hat = if !hats_tab {
+            crate::model_cosmetics::effective_hat()
+        } else if let Some(Hit::Hat(n)) = self.hovered {
+            n.checked_sub(1).and_then(|at| {
+                crate::model_cosmetics::items()
+                    .get(at)
+                    .map(|m| m.item.clone())
+            })
+        } else {
+            self.locker_hat.clone()
+        };
+        let hat_item = shown_hat
+            .as_deref()
+            .filter(|_| hats_tab)
+            .and_then(crate::model_cosmetics::get);
+        let open = if hats_tab {
+            shown_hat.as_deref().is_none_or(hat_unlocked)
+        } else {
+            cosmetics::unlocked(shown)
+        };
+        self.preview_hat = shown_hat;
         let picked = self.locker_pick;
-        let code = !cosmetics::unlocked(picked) && picked.offer() == Some(Offer::Code);
+        let code = !hats_tab && !cosmetics::unlocked(picked) && picked.offer() == Some(Offer::Code);
         let name_size = 7.4;
         let hint_size = 5.0;
         let info_h = ui.line_height(name_size)
@@ -658,20 +781,27 @@ impl ModMenu {
             let w = ui.text_width(&text, size, weight);
             ui.text(center_x - w / 2.0, y, &text, size, weight, color);
         };
-        line(
-            ui,
-            y,
-            &shown.label(),
-            name_size,
-            Weight::SemiBold,
-            rgb(TEXT),
-        );
-        y += ui.line_height(name_size) + 2.0;
-        let hint = if open {
-            shown.hint()
-        } else {
-            shown.locked_hint()
+        let (title, hint) = match (&hat_item, hats_tab) {
+            (Some(item), _) => (
+                item.label.clone(),
+                if open {
+                    item.hint.clone()
+                } else {
+                    item.locked.clone()
+                },
+            ),
+            (None, true) => (Arc::<str>::from("No hat"), Arc::<str>::from("Wear no hat")),
+            (None, false) => (
+                shown.label(),
+                if open {
+                    shown.hint()
+                } else {
+                    shown.locked_hint()
+                },
+            ),
         };
+        line(ui, y, &title, name_size, Weight::SemiBold, rgb(TEXT));
+        y += ui.line_height(name_size) + 2.0;
         line(ui, y, &hint, hint_size, Weight::Regular, muted);
         y += ui.line_height(hint_size);
         if code {

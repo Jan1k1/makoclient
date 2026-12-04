@@ -8409,12 +8409,19 @@ impl App {
             );
         } else if self.mod_menu.locker_preview().is_some()
             || !self.mod_menu.floating_capes().is_empty()
+            || !self.mod_menu.floating_hats().is_empty()
         {
             gui_models.clear();
             if let Some(preview) = self.mod_menu.locker_preview() {
                 let look = self.own_skin_look();
                 let cape = self.cosmetic_cape(preview.cape()).or(look.cape);
+                crate::model_cosmetics::wear(&mut gui_models, self.mod_menu.preview_hat());
                 preview.draw(&mut gui_models, &look, cape, self.skins_loaded);
+            }
+            for floating in self.mod_menu.floating_hats() {
+                if let Some(worn) = crate::model_cosmetics::worn(floating.item()) {
+                    floating.draw(&mut gui_models, &worn);
+                }
             }
             for floating in self.mod_menu.floating_capes() {
                 if let Some(slot) = self.cosmetic_cape(floating.choice()) {
