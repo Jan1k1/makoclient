@@ -8082,6 +8082,9 @@ impl App {
         let physics_active = self.physics_active();
         let third_person = self.view_perspective() != Perspective::First;
         let peakstone_typing = !self.game_focused();
+        let player_look = self.own_skin_look();
+        self.mod_menu
+            .set_player(&self.player_name, player_look.skin, player_look.model);
         let Some(gfx) = &mut self.gfx else { return };
         gfx.renderer.set_outline(outline);
         gfx.renderer.set_hand_offset(self.mods.visual.hand_offset);
@@ -8333,9 +8336,6 @@ impl App {
             height,
             scale_for(width, height, self.game_options.gui_scale),
         );
-        let player_look = self.own_skin_look();
-        self.mod_menu
-            .set_player(&self.player_name, player_look.skin, player_look.model);
         let health_preview = self.mod_menu.draw(ui, view, &self.mods, &frame);
         if let Some(settings) = &self.options.benchmark {
             let gui_scale = scale_for(width, height, self.game_options.gui_scale);
