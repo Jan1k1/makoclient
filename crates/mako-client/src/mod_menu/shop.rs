@@ -6,8 +6,8 @@ use std::f32::consts::TAU;
 use mako_render::{Color, Ui, Weight, rgb, rgba};
 
 use super::locker::{
-    COIN, COIN_RIM, CapeRow, Pill, PillIcon, ROW_GAP, TILE_H, TILE_RADIUS, TILE_W, backdrop,
-    category_icon, pill_width,
+    COIN, COIN_RIM, CapeRow, EDGE, Pill, PillIcon, ROW_GAP, TILE_H, TILE_RADIUS, TILE_W, backdrop,
+    category_icon, glass, pill_width,
 };
 use super::{
     Hit, ModMenu, STORE_BUTTON_H, STORE_CLAIM_H, STORE_CLAIM_W, StoreView, TEXT, alpha,
@@ -357,7 +357,7 @@ impl ModMenu {
     }
 
     fn draw_search_box(&self, ui: &mut Ui, rect: Rect) {
-        ui.rect(rect.x, rect.y, rect.w, rect.h, self.palette.card, 7.0);
+        ui.rect(rect.x, rect.y, rect.w, rect.h, glass(false), 7.0);
         let cy = rect.y + rect.h / 2.0;
         let muted = self.palette.muted;
         super::ring(ui, (rect.x + 9.0, cy - 0.6), 2.6, 0.9, 0.0, TAU, muted);
@@ -407,24 +407,8 @@ impl ModMenu {
         else {
             return;
         };
-        let (top, bottom) = backdrop(&item.name);
-        ui.rect(hero.x, hero.y, hero.w, hero.h, rgb(top), 10.0);
-        ui.rect(
-            hero.x + hero.w * 0.4,
-            hero.y,
-            hero.w * 0.6,
-            hero.h,
-            rgba(bottom, 0.55),
-            10.0,
-        );
-        ui.rect(
-            hero.x + hero.w * 0.7,
-            hero.y,
-            hero.w * 0.3,
-            hero.h,
-            rgba(bottom, 0.6),
-            10.0,
-        );
+        ui.rect(hero.x, hero.y, hero.w, hero.h, glass(false), 10.0);
+        ui.stroke(hero.x, hero.y, hero.w, hero.h, EDGE, 10.0, 0.5);
         let pad = 14.0;
         let text_w = hero.w * 0.5 - pad;
         let eyebrow = if slide == 0 { "NEW" } else { "FEATURED" };
@@ -506,11 +490,7 @@ impl ModMenu {
             let live = n < 2;
             let hit = Hit::StoreTab(if n == 0 { 1 } else { 4 });
             let hot = live && self.is_hovered(hit);
-            let fill = if hot {
-                self.palette.card_hover
-            } else {
-                self.palette.card
-            };
+            let fill = if hot { glass(true) } else { glass(false) };
             ui.rect(cell.x, cell.y, cell.w, cell.h, fill, 8.0);
             let pic = Rect::new(cell.x + 4.0, cell.y + 3.0, cell.w - 8.0, 28.0);
             let dim = alpha(self.palette.muted, 0.45);
@@ -568,7 +548,7 @@ impl ModMenu {
     }
 
     fn draw_coins_strip(&mut self, ui: &mut Ui, strip: Rect) -> f32 {
-        ui.rect(strip.x, strip.y, strip.w, strip.h, self.palette.card, 10.0);
+        ui.rect(strip.x, strip.y, strip.w, strip.h, glass(false), 10.0);
         ui.rect(
             strip.x,
             strip.y,
@@ -619,9 +599,9 @@ impl ModMenu {
             let (fill, color) = if on {
                 (self.palette.accent_soft, rgb(0x9cc9ff))
             } else if self.is_hovered(hit) {
-                (self.palette.card_hover, rgb(0xc7d2e4))
+                (glass(true), rgb(0xc7d2e4))
             } else {
-                (self.palette.card, rgb(0xc7d2e4))
+                (glass(false), rgb(0xc7d2e4))
             };
             ui.rect(chip.x, chip.y, chip.w, chip.h, fill, 5.0);
             centered_text(ui, chip, label, size, Weight::SemiBold, color);
@@ -667,7 +647,7 @@ impl ModMenu {
                 );
                 continue;
             };
-            ui.rect(card.x, card.y, card.w, card.h, self.palette.card, 10.0);
+            ui.rect(card.x, card.y, card.w, card.h, glass(false), 10.0);
             let (top, bottom) = backdrop(&creator.name);
             ui.rect(card.x, card.y, card.w, 26.0, rgb(top), 10.0);
             ui.rect(
@@ -903,7 +883,7 @@ impl ModMenu {
             model.y,
             model.w,
             model.h + toolbar_h + 12.0,
-            self.palette.card,
+            glass(false),
             TILE_RADIUS,
         );
         let card_x = view.x + left_w + 10.0;
@@ -913,14 +893,7 @@ impl ModMenu {
             view.x + view.w - 4.0 - card_x,
             view.y + view.h - top,
         );
-        ui.rect(
-            card.x,
-            card.y,
-            card.w,
-            card.h,
-            self.palette.card,
-            TILE_RADIUS,
-        );
+        ui.rect(card.x, card.y, card.w, card.h, glass(false), TILE_RADIUS);
         let x = card.x + 9.0;
         let w = (card.w - 18.0).max(60.0);
         let mut y = top + 8.0;
@@ -1112,7 +1085,7 @@ impl ModMenu {
             y - 6.0,
             (view.w - 6.0).max(0.0),
             card_h.min(view.y + view.h - y + 6.0),
-            self.palette.card,
+            glass(false),
             TILE_RADIUS,
         );
         y += 2.0;

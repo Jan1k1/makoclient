@@ -64,6 +64,12 @@ pub(super) fn hat_unlocked(item: &str) -> bool {
     cosmetics::owned().is_none_or(|owned| owned.has(item))
 }
 
+pub(super) const EDGE: Color = [0.62, 0.72, 0.84, 0.16];
+
+pub(super) fn glass(hot: bool) -> Color {
+    rgba(0x0b1426, if hot { 0.6 } else { 0.45 })
+}
+
 const BACKDROPS: [(u32, u32); 6] = [
     (0x173d4a, 0x2b2358),
     (0x0f3157, 0x1a5b8f),
@@ -494,24 +500,16 @@ impl ModMenu {
     ) {
         let accent = self.palette.accent;
         let hot = self.is_hovered(spec.hit);
-        let fill = if hot || spec.selected {
-            self.palette.card_hover
-        } else {
-            self.palette.card
-        };
-        ui.rect(row.x, row.y, row.w, row.h, fill, TILE_RADIUS);
+        ui.rect(
+            row.x,
+            row.y,
+            row.w,
+            row.h,
+            glass(hot || spec.selected),
+            TILE_RADIUS,
+        );
+        ui.stroke(row.x, row.y, row.w, row.h, EDGE, TILE_RADIUS, 0.5);
         let well = Rect::new(row.x, row.y, row.w, row.h * 0.62);
-        let (top, bottom) = backdrop(spec.name);
-        ui.rect(well.x, well.y, well.w, well.h, rgb(top), TILE_RADIUS);
-        for (from, alpha_to) in [(0.3, 0.3), (0.5, 0.55), (0.72, 0.8)] {
-            let band = Rect::new(
-                well.x,
-                well.y + well.h * from,
-                well.w,
-                well.h * (1.0 - from),
-            );
-            ui.rect(band.x, band.y, band.w, band.h, rgba(bottom, alpha_to), 0.0);
-        }
         if hot || spec.selected {
             corner_accents(ui, row, accent);
         } else if spec.equipped {

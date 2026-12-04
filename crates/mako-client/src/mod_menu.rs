@@ -1084,6 +1084,9 @@ pub struct ModMenu {
     store_slide: usize,
     store_slide_time: f32,
     store_chip: usize,
+    player_name: String,
+    player_skin: Option<u16>,
+    player_model: mako_world::SkinModel,
     search_text: String,
     query: String,
     settings_search: settings_search::Search,
@@ -2253,6 +2256,9 @@ impl ModMenu {
             store_slide: 0,
             store_slide_time: 0.0,
             store_chip: 0,
+            player_name: String::new(),
+            player_skin: None,
+            player_model: mako_world::SkinModel::Classic,
             search_text: String::new(),
             query: String::new(),
             settings_search: settings_search::Search::new(),
@@ -2334,6 +2340,35 @@ impl ModMenu {
 
     pub fn take_save(&mut self) -> bool {
         self.slider.is_none() && std::mem::take(&mut self.pending_save)
+    }
+
+    pub fn set_player(&mut self, name: &str, skin: Option<u16>, model: mako_world::SkinModel) {
+        if self.player_name != name {
+            self.player_name.clear();
+            self.player_name.push_str(name);
+        }
+        self.player_skin = skin;
+        self.player_model = model;
+    }
+
+    fn draw_player_chip(&self, ui: &mut Ui, panel: Rect, close: Rect) {
+        if !self.shop_frame() || self.player_name.is_empty() {
+            return;
+        }
+        let size = 15.0;
+        let head_x = close.x - 10.0 - size;
+        let top = panel.y + (HEADER_H - size) / 2.0;
+        crate::heads::draw_sized(ui, head_x, top, size, self.player_model, self.player_skin);
+        let name_w = ui.text_width(&self.player_name, 5.6, Weight::SemiBold);
+        let ty = panel.y + (HEADER_H - ui.line_height(5.6)) / 2.0;
+        ui.text(
+            head_x - 6.0 - name_w,
+            ty,
+            &self.player_name,
+            5.6,
+            Weight::SemiBold,
+            rgb(TEXT),
+        );
     }
 
     pub fn floating_hats(&self) -> &[FloatHat] {
@@ -4241,8 +4276,15 @@ impl ModMenu {
         } else {
             ui.rect(p.x, p.y, p.w, p.h, rgba(0x08090c, 0.96), PANEL_RADIUS);
         }
-        ui.rect(p.x, p.y, p.w, p.h, self.palette.scrim, PANEL_RADIUS);
-        let glass = alpha(self.palette.panel, mods.config.panel_opacity / 0.72);
+        let shop = self.shop_frame();
+        if !shop {
+            ui.rect(p.x, p.y, p.w, p.h, self.palette.scrim, PANEL_RADIUS);
+        }
+        let glass = if shop {
+            rgba(0x040a14, 0.35)
+        } else {
+            alpha(self.palette.panel, mods.config.panel_opacity / 0.72)
+        };
         ui.rect(p.x, p.y, p.w, p.h, glass, PANEL_RADIUS);
         ui.stroke(p.x, p.y, p.w, p.h, self.palette.border, PANEL_RADIUS, 0.7);
         self.push(p, Hit::Card(usize::MAX));
@@ -4256,13 +4298,12 @@ impl ModMenu {
         let mut x = left + PAD;
         if !sidebar {
             let (_, brand_h) = brand::lockup_size(ui, BRAND_SIZE, true);
-            x += brand::lockup(
-                ui,
-                (x, p.y + (HEADER_H - brand_h) / 2.0),
-                BRAND_SIZE,
-                true,
-                self.palette.brand,
-            ) + 16.0;
+            let at = (x, p.y + (HEADER_H - brand_h) / 2.0);
+            x += if self.page == Page::Store {
+                brand::lockup_store(ui, at, BRAND_SIZE, self.palette.brand)
+            } else {
+                brand::lockup(ui, at, BRAND_SIZE, true, self.palette.brand)
+            } + 16.0;
         }
         let settings = smoothstep(self.tab_anim);
         let locker = smoothstep(self.locker_anim);
@@ -4380,6 +4421,7 @@ impl ModMenu {
         };
         close_icon(ui, (close.x + 11.0, close.y + 11.0), 3.4, color);
         self.push(close, Hit::Close);
+        self.draw_player_chip(ui, p, close);
         ui.rect(
             left + 1.0,
             p.y + HEADER_H,
