@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use mako_render::{Color, Ui, Weight, rgb};
 
-use super::locker::{COIN, COIN_RIM, CapeRow, Pill, PillIcon, ROW_HEIGHT, category_icon};
+use super::locker::{
+    COIN, COIN_RIM, CapeRow, Pill, PillIcon, ROW_HEIGHT, category_icon, pill_width,
+};
 use super::{
     Hit, ModMenu, STORE_BUTTON_H, STORE_CLAIM_H, STORE_CLAIM_W, StoreView, TEXT, alpha, fit, wrap,
 };
@@ -15,12 +17,12 @@ use crate::widgets::Rect;
 const BAR_H: f32 = 14.0;
 const ROW_GAP: f32 = 4.0;
 const TWO_COLUMNS_W: f32 = 270.0;
-const HERO_MIN_H: f32 = 80.0;
-const HERO_MAX_H: f32 = 120.0;
+const HERO_MIN_H: f32 = 64.0;
+const HERO_MAX_H: f32 = 96.0;
 const CORNER: f32 = 11.0;
 const CORNER_INSET: f32 = 3.0;
 const CELL_W: f32 = 58.0;
-const CELL_THUMB: f32 = 40.0;
+const CELL_THUMB: f32 = 32.0;
 const TABS: [&str; 4] = ["Home", "Explore", "Collections", "Creators"];
 const SOON: [(&str, usize); 6] = [
     ("Wings", 1),
@@ -208,7 +210,7 @@ impl ModMenu {
         let offset = self.list_scroll.offset();
         let top = view.y - offset;
         self.set_clip(ui, Some(view));
-        let hero_h = (view.h * 0.5).clamp(HERO_MIN_H, HERO_MAX_H);
+        let hero_h = (view.h * 0.4).clamp(HERO_MIN_H, HERO_MAX_H);
         let hero = Rect::new(view.x, top, view.w - 4.0, hero_h);
         self.draw_store_hero(ui, hero, view, items, gui_scale);
         let mut y = top + hero_h + 12.0;
@@ -477,7 +479,8 @@ impl ModMenu {
                 row_w,
                 ROW_HEIGHT,
             );
-            if row.y + row.h < view.y || row.y > view.y + view.h {
+            let cut = self.list_scroll.offset() < 0.5 && row.y + row.h > view.y + view.h;
+            if cut || row.y + row.h < view.y || row.y > view.y + view.h {
                 continue;
             }
             let owned = item.owned();
@@ -610,58 +613,116 @@ impl ModMenu {
             self.push(strip, hit);
             y += strip.h + 8.0;
         }
+        let meta = item.cape.and_then(|cape| cape.meta());
+        let by = meta
+            .as_ref()
+            .and_then(|meta| meta.creator.clone())
+            .map(|id| {
+                crate::cosmetics::creators()
+                    .iter()
+                    .find(|creator| creator.id == id)
+                    .map(|creator| creator.name.clone())
+                    .unwrap_or(id)
+            });
+        let by = by.as_deref().unwrap_or("Mako");
         let name = fit(ui, &item.name, 12.0, Weight::SemiBold, w);
         ui.text(x, y, &name, 12.0, Weight::SemiBold, rgb(TEXT));
         y += ui.line_height(12.0) + 2.0;
         let d = 9.0;
         ui.rect(x, y, d, d, self.palette.accent_soft, d / 2.0);
+        let mut initial = [0u8; 4];
+        let initial = by
+            .chars()
+            .next()
+            .unwrap_or('M')
+            .to_uppercase()
+            .next()
+            .unwrap_or('M')
+            .encode_utf8(&mut initial);
+        let initial_w = ui.text_width(initial, 4.6, Weight::SemiBold);
         ui.text(
-            x + 2.6,
+            x + (d - initial_w) / 2.0,
             y + (d - ui.line_height(4.6)) / 2.0,
-            "M",
+            initial,
             4.6,
             Weight::SemiBold,
             self.palette.accent_text,
         );
+        let by_y = y + (d - ui.line_height(5.0)) / 2.0;
         ui.text(
             x + d + 4.0,
-            y + (d - ui.line_height(5.0)) / 2.0,
-            "By Mako",
+            by_y,
+            "By",
             5.0,
             Weight::Regular,
             self.palette.muted,
         );
+        let by_x = x + d + 4.0 + ui.text_width("By ", 5.0, Weight::Regular);
+        let by_name = fit(ui, by, 5.0, Weight::SemiBold, (w - d - 20.0).max(20.0));
+        ui.text(by_x, by_y, &by_name, 5.0, Weight::SemiBold, rgb(TEXT));
         y += d + 6.0;
         let (text, color, icon) = self.offer_pill(item);
         let price = match (owned, item.offer) {
             (false, Offer::Code) => "Code only",
             _ => text.as_ref(),
         };
-        let pill_right = x + ui.text_width(price, 4.6, Weight::SemiBold) + 17.5;
-        self.draw_pill(
-            ui,
-            pill_right,
-            y + 5.5,
-            &Pill {
-                text: price,
-                color,
-                icon,
-            },
-        );
+        let price_pill = Pill {
+            text: price,
+            color,
+            icon,
+        };
+        let pill_right = x + pill_width(ui, &price_pill);
+        self.draw_pill(ui, pill_right, y + 5.5, &price_pill);
         y += 11.0 + 7.0;
 
         let foot = view.y + view.h - STORE_BUTTON_H;
-        let more_h = 14.0 + 26.0;
-        let about = wrap(ui, &item.about, 5.0, w);
         let line = ui.line_height(5.0);
-        let room = (foot - more_h - 10.0 - y).max(0.0);
-        let max_lines = (room / line).floor() as usize;
-        for text in about.iter().take(max_lines) {
+        let about = wrap(ui, &item.about, 5.0, w);
+        for text in about.iter().take(4) {
             ui.text(x, y, text, 5.0, Weight::Regular, self.palette.muted);
             y += line;
         }
+        y += 8.0;
 
-        let more_y = foot - more_h - 4.0;
+        let how = match item.offer {
+            Offer::Code => Cow::Borrowed("With a code"),
+            Offer::Free => Cow::Borrowed("Free"),
+            Offer::Coins(amount) => Cow::Owned(format!("{amount} coins")),
+        };
+        y = self.detail_row(ui, x, y, "Category", "Cape");
+        if let Some(added) = meta.as_ref().and_then(|meta| meta.added.as_deref()) {
+            y = self.detail_row(ui, x, y, "Released", added);
+        }
+        y = self.detail_row(ui, x, y, "How to get", &how);
+        let hd = item.cape.is_some_and(|cape| cape.hd().is_some());
+        let tags = meta.as_ref().map_or(&[][..], |meta| &meta.tags[..]);
+        let muted = self.palette.muted;
+        let mut px = x;
+        let animated = hd.then_some("Animated");
+        let high = hd.then_some("HD");
+        let tag_texts = animated
+            .into_iter()
+            .chain(high)
+            .chain(tags.iter().map(|tag| &**tag));
+        for tag in tag_texts.take(6) {
+            let pill = Pill {
+                text: tag,
+                color: muted,
+                icon: PillIcon::None,
+            };
+            let width = pill_width(ui, &pill);
+            if px + width > x + w {
+                break;
+            }
+            self.draw_pill(ui, px + width, y + 6.0, &pill);
+            px += width + 4.0;
+        }
+        if px > x {
+            y += 11.0 + 6.0;
+        }
+        y += 6.0;
+
+        let more_h = 14.0 + 26.0;
         let others = items
             .iter()
             .enumerate()
@@ -669,20 +730,13 @@ impl ModMenu {
             .take(4);
         for (n, (other, entry)) in others.enumerate() {
             let Some(cape) = entry.cape else { continue };
-            if more_y <= y {
+            if y + more_h > foot - 4.0 {
                 break;
             }
             if n == 0 {
-                ui.text(
-                    x,
-                    more_y,
-                    "More like this",
-                    5.4,
-                    Weight::SemiBold,
-                    rgb(TEXT),
-                );
+                ui.text(x, y, "More like this", 5.4, Weight::SemiBold, rgb(TEXT));
             }
-            let cell = Rect::new(x + n as f32 * 34.0, more_y + 14.0, 22.0, 26.0);
+            let cell = Rect::new(x + n as f32 * 34.0, y + 14.0, 22.0, 26.0);
             let zone = Rect::new(cell.x - 4.0, cell.y - 1.0, cell.w + 8.0, cell.h + 2.0);
             let hit = Hit::StoreCard(other);
             if self.is_hovered(hit) {
@@ -715,6 +769,13 @@ impl ModMenu {
                 self.palette.muted,
             );
         }
+    }
+
+    fn detail_row(&self, ui: &mut Ui, x: f32, y: f32, label: &str, value: &str) -> f32 {
+        let size = 4.8;
+        ui.text(x, y, label, size, Weight::Regular, self.palette.muted);
+        ui.text(x + 46.0, y, value, size, Weight::SemiBold, rgb(TEXT));
+        y + ui.line_height(size) + 3.0
     }
 
     fn draw_store_coins(&mut self, ui: &mut Ui, view: Rect) {

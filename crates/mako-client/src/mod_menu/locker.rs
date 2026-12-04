@@ -186,6 +186,15 @@ pub(super) enum PillIcon {
     Lock,
     Coin,
     Check,
+    None,
+}
+
+fn icon_space(icon: PillIcon) -> f32 {
+    if icon == PillIcon::None { 0.0 } else { 6.5 }
+}
+
+pub(super) fn pill_width(ui: &mut Ui, pill: &Pill<'_>) -> f32 {
+    ui.text_width(pill.text, 4.6, Weight::SemiBold) + icon_space(pill.icon) + 11.0
 }
 
 pub(super) struct Pill<'a> {
@@ -297,9 +306,8 @@ impl ModMenu {
     pub(super) fn draw_pill(&self, ui: &mut Ui, right: f32, cy: f32, pill: &Pill<'_>) -> f32 {
         let size = 4.6;
         let height = 11.0;
-        let icon_w = 6.5;
-        let text_w = ui.text_width(pill.text, size, Weight::SemiBold);
-        let width = text_w + icon_w + 11.0;
+        let icon_w = icon_space(pill.icon);
+        let width = pill_width(ui, pill);
         let x = right - width;
         ui.rect(
             x,
@@ -325,6 +333,7 @@ impl ModMenu {
                     inner / 2.0,
                 );
             }
+            PillIcon::None => {}
             PillIcon::Check => {
                 ui.line(
                     (icon.0 - 1.8, cy),
@@ -342,7 +351,7 @@ impl ModMenu {
         }
         let ty = cy - ui.line_height(size) / 2.0;
         ui.text(
-            x + 6.0 + icon_w,
+            x + 5.5 + icon_w,
             ty,
             pill.text,
             size,

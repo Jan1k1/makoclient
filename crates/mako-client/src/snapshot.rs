@@ -4032,7 +4032,8 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     for floating in &floating_capes {
         let choice = floating.choice();
         let known = float_slots.iter().find(|(c, _)| *c == choice).map(|e| e.1);
-        let slot = known.or_else(|| {
+        let hd = crate::cosmetics::hd_slot(choice);
+        let slot = hd.or(known).or_else(|| {
             let slot = FLOAT_SLOT_BASE + float_slots.len() as u16;
             let (_, png) = choice.texture()?;
             let image = mako_assets::player_cape(&png).ok()?;
