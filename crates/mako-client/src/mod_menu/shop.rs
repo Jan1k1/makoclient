@@ -3,7 +3,7 @@ use mako_render::{Color, Ui, Weight, rgb};
 use super::locker::CapeRow;
 use super::{GAP, Hit, ModMenu, STORE_CLAIM_H, STORE_CLAIM_W, STORE_SIDE_W, TEXT, alpha, fit};
 use crate::cosmetics::CapeChoice;
-use crate::store::Item;
+use crate::store::{Item, Offer};
 use crate::widgets::Rect;
 
 const BAR_H: f32 = 14.0;
@@ -226,7 +226,19 @@ impl ModMenu {
         let owned = item.owned();
         let equipped = owned && item.cape.is_some_and(|c| crate::cosmetics::current() == c);
         let (state, color) = self.store_state(item);
-        let note = if owned { state } else { "Code" };
+        let price;
+        let note: &str = if owned {
+            state
+        } else {
+            match item.offer {
+                Offer::Code => "Code",
+                Offer::Free => "Free",
+                Offer::Coins(amount) => {
+                    price = format!("{amount} coins");
+                    &price
+                }
+            }
+        };
         let spec = CapeRow {
             hit: Hit::StoreCard(index),
             choice: item.cape.unwrap_or(CapeChoice::NONE),
