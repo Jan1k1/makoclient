@@ -464,7 +464,8 @@ impl ModMenu {
                 }
             } else if let Some(hat) = hats.first() {
                 let key = hat.item.clone();
-                self.hat_thumb(ui, &key, thumb, view, (2.2, false), gui_scale);
+                let big = Rect::new(thumb.x - 8.0, thumb.y - 8.0, thumb.w + 16.0, thumb.h + 16.0);
+                self.hat_thumb(ui, &key, big, view, (2.2, false), gui_scale);
             }
             let hit = Hit::StoreTab(if n == 0 { 1 } else { 4 });
             let color = if self.is_hovered(hit) {
@@ -623,7 +624,9 @@ impl ModMenu {
             (view.y + view.h - top - toolbar_h - 6.0).max(0.0),
         );
         if item.cape.is_some() || item.hat.is_some() {
-            let model_h = (model.h * 0.9).min(model.w * 1.6) * self.store_zoom;
+            let hatted = item.hat.is_some() || crate::model_cosmetics::effective_hat().is_some();
+            let room = if hatted { 0.78 } else { 0.9 };
+            let model_h = (model.h * room).min(model.w * 1.6) * self.store_zoom;
             self.push(model, Hit::LockerStage);
             self.locker_preview = Some(LockerPreview::new(
                 ui,

@@ -302,7 +302,7 @@ impl ModMenu {
             self.float_hats.push(FloatHat::new(
                 ui,
                 (center.0, center.1 + bob),
-                rect.h * 0.8,
+                rect.h * 0.45,
                 yaw,
                 hat.clone(),
                 gui_scale,
@@ -764,7 +764,12 @@ impl ModMenu {
             (stage.h - info_h - 10.0).max(0.0),
         );
         let center_x = model.x + model.w / 2.0;
-        let model_h = (model.h * 0.9).min(model.w * 1.6);
+        let room = if self.preview_hat.is_some() {
+            0.78
+        } else {
+            0.9
+        };
+        let model_h = (model.h * room).min(model.w * 1.6);
         self.push(model, Hit::LockerStage);
         self.locker_preview = Some(LockerPreview::new(
             ui,
