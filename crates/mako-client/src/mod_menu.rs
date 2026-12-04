@@ -719,6 +719,8 @@ enum Hit {
     StoreTab(usize),
     StoreCoins,
     StoreBack,
+    StoreSlide(usize),
+    StoreChip(usize),
     PreviewZoom(i8),
     PreviewReset,
     ClaimField,
@@ -850,6 +852,8 @@ impl Hit {
                 | Self::StoreTab(_)
                 | Self::StoreCoins
                 | Self::StoreBack
+                | Self::StoreSlide(_)
+                | Self::StoreChip(_)
                 | Self::PreviewZoom(_)
                 | Self::PreviewReset
                 | Self::ClaimSend
@@ -1077,6 +1081,9 @@ pub struct ModMenu {
     claim_text: String,
     store_view: StoreView,
     store_zoom: f32,
+    store_slide: usize,
+    store_slide_time: f32,
+    store_chip: usize,
     search_text: String,
     query: String,
     settings_search: settings_search::Search,
@@ -2243,6 +2250,9 @@ impl ModMenu {
             claim_text: String::new(),
             store_view: StoreView::Home,
             store_zoom: 1.0,
+            store_slide: 0,
+            store_slide_time: 0.0,
+            store_chip: 0,
             search_text: String::new(),
             query: String::new(),
             settings_search: settings_search::Search::new(),
@@ -2849,6 +2859,13 @@ impl ModMenu {
                 self.locker_anim = approach(self.locker_anim, locker, dt / TAB_SECONDS);
                 self.peakstone_anim = approach(self.peakstone_anim, peakstone, dt / TAB_SECONDS);
                 self.step_cape_hover(dt);
+                if self.page == Page::Store && self.store_view == StoreView::Home {
+                    self.store_slide_time += dt;
+                    if self.store_slide_time >= shop::SLIDE_SECONDS {
+                        self.store_slide_time = 0.0;
+                        self.store_slide = self.store_slide.wrapping_add(1);
+                    }
+                }
                 if locker > 0.0 && self.locker_drag.is_none() {
                     self.locker_yaw = (self.locker_yaw + dt * locker::SPIN_DEGREES) % 360.0;
                 }
@@ -3757,6 +3774,14 @@ impl ModMenu {
             }
             Hit::StoreCoins => {
                 self.store_view = StoreView::Coins;
+                self.list_scroll.reset();
+            }
+            Hit::StoreSlide(n) => {
+                self.store_slide = n;
+                self.store_slide_time = 0.0;
+            }
+            Hit::StoreChip(n) => {
+                self.store_chip = n;
                 self.list_scroll.reset();
             }
             Hit::StoreBack => {

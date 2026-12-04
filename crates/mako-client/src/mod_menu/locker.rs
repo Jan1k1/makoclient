@@ -21,7 +21,7 @@ pub(super) const START_YAW: f32 = 155.0;
 pub(super) const SPIN_DEGREES: f32 = 14.0;
 pub(super) const DRAG_DEGREES: f32 = 0.8;
 
-const SOON_TOP: [(&str, usize); 3] = [("Wings", 1), ("Emotes", 3), ("Badges", 4)];
+const SOON_TOP: [(&str, usize); 3] = [("Wings", 1), ("Emotes", 8), ("Badges", 4)];
 const SOON_BOTTOM: &str = "Outfits";
 const CATEGORY_W: f32 = 88.0;
 const CATEGORY_H: f32 = 17.0;
@@ -29,8 +29,8 @@ const LIST_MIN_W: f32 = 184.0;
 const LIST_MAX_W: f32 = 380.0;
 const LIST_SHARE: f32 = 0.5;
 const COLUMN_GAP: f32 = 14.0;
-pub(super) const TILE_H: f32 = 84.0;
-pub(super) const TILE_W: f32 = 80.0;
+pub(super) const TILE_H: f32 = 92.0;
+pub(super) const TILE_W: f32 = 72.0;
 pub(super) const TILE_RADIUS: f32 = 10.0;
 pub(super) const ROW_GAP: f32 = 6.0;
 pub(super) const COIN: u32 = 0xf5c542;
@@ -62,6 +62,22 @@ pub(super) fn cape_action(choice: CapeChoice, owned: Option<&cosmetics::Owned>) 
 
 pub(super) fn hat_unlocked(item: &str) -> bool {
     cosmetics::owned().is_none_or(|owned| owned.has(item))
+}
+
+const BACKDROPS: [(u32, u32); 6] = [
+    (0x173d4a, 0x2b2358),
+    (0x0f3157, 0x1a5b8f),
+    (0x3b2a0a, 0x7a5a12),
+    (0x151b2b, 0x2c3650),
+    (0x3a3010, 0x6d5a1a),
+    (0x3d1420, 0x7a2a3a),
+];
+
+pub(super) fn backdrop(name: &str) -> (u32, u32) {
+    let hash = name.bytes().fold(7_u32, |acc, byte| {
+        acc.wrapping_mul(31).wrapping_add(u32::from(byte))
+    });
+    BACKDROPS[hash as usize % BACKDROPS.len()]
 }
 
 pub(super) fn count(tab: usize) -> usize {
@@ -144,6 +160,29 @@ pub(super) fn category_icon(ui: &mut Ui, kind: usize, (cx, cy): (f32, f32), r: f
                 at(-0.7, 0.1),
             ];
             poly(ui, &shield, w, color);
+        }
+        6 => {
+            ring(ui, (cx, cy + r * 0.35), r * 0.5, w, 0.0, TAU, color);
+            for (x, y) in [(-0.75, -0.25), (-0.3, -0.75), (0.3, -0.75), (0.75, -0.25)] {
+                let (px, py) = at(x, y);
+                ui.rect(px - w, py - w, w * 2.0, w * 2.0, color, w);
+            }
+        }
+        7 => {
+            for (x, y, s) in [(-0.3, 0.1, 0.65), (0.55, -0.55, 0.35), (0.5, 0.6, 0.3)] {
+                let c = at(x, y);
+                let k = r * s;
+                ui.line((c.0, c.1 - k), (c.0, c.1 + k), w, color);
+                ui.line((c.0 - k, c.1), (c.0 + k, c.1), w, color);
+            }
+        }
+        8 => {
+            ring(ui, at(0.0, -0.7), r * 0.28, w, 0.0, TAU, color);
+            ui.line(at(0.0, -0.4), at(0.0, 0.3), w, color);
+            ui.line(at(-0.75, -0.55), at(0.0, -0.2), w, color);
+            ui.line(at(0.0, -0.2), at(0.7, 0.05), w, color);
+            ui.line(at(0.0, 0.3), at(-0.5, 0.95), w, color);
+            ui.line(at(0.0, 0.3), at(0.55, 0.8), w, color);
         }
         _ => cosmetics_icon(ui, (cx, cy), r, color),
     }
@@ -453,7 +492,6 @@ impl ModMenu {
         spec: &CapeRow<'_>,
         gui_scale: f32,
     ) {
-        let muted = self.palette.muted;
         let accent = self.palette.accent;
         let hot = self.is_hovered(spec.hit);
         let fill = if hot || spec.selected {
@@ -462,15 +500,18 @@ impl ModMenu {
             self.palette.card
         };
         ui.rect(row.x, row.y, row.w, row.h, fill, TILE_RADIUS);
-        let well = Rect::new(row.x + 3.0, row.y + 3.0, row.w - 6.0, row.h * 0.6);
-        ui.rect(
-            well.x,
-            well.y,
-            well.w,
-            well.h,
-            alpha(accent, if hot { 0.14 } else { 0.08 }),
-            TILE_RADIUS - 2.0,
-        );
+        let well = Rect::new(row.x, row.y, row.w, row.h * 0.62);
+        let (top, bottom) = backdrop(spec.name);
+        ui.rect(well.x, well.y, well.w, well.h, rgb(top), TILE_RADIUS);
+        for (from, alpha_to) in [(0.3, 0.3), (0.5, 0.55), (0.72, 0.8)] {
+            let band = Rect::new(
+                well.x,
+                well.y + well.h * from,
+                well.w,
+                well.h * (1.0 - from),
+            );
+            ui.rect(band.x, band.y, band.w, band.h, rgba(bottom, alpha_to), 0.0);
+        }
         if hot || spec.selected {
             corner_accents(ui, row, accent);
         } else if spec.equipped {
@@ -479,7 +520,7 @@ impl ModMenu {
                 row.y,
                 row.w,
                 row.h,
-                alpha(accent, 0.45),
+                alpha(accent, 0.5),
                 TILE_RADIUS,
                 0.7,
             );
@@ -487,7 +528,7 @@ impl ModMenu {
         if self.is_focused(spec.hit) {
             outline(ui, row, accent, TILE_RADIUS);
         }
-        let thumb = Rect::new(well.x + 4.0, well.y + 3.0, well.w - 8.0, well.h - 6.0);
+        let thumb = Rect::new(well.x + 6.0, well.y + 5.0, well.w - 12.0, well.h - 10.0);
         if let Some(hat) = &spec.hat {
             self.hat_thumb(ui, hat, thumb, view, (spec.phase, hot), gui_scale);
         } else {
@@ -502,7 +543,12 @@ impl ModMenu {
             );
         }
         if !spec.open {
-            lock_icon(ui, (well.x + well.w - 5.0, well.y + 6.0), 2.2, muted);
+            lock_icon(
+                ui,
+                (well.x + well.w - 6.0, well.y + 7.0),
+                2.2,
+                rgba(0xffffff, 0.7),
+            );
         }
 
         let (name_size, state_size) = (5.8, 4.6);
@@ -510,23 +556,29 @@ impl ModMenu {
         let text_w = (row.w - 12.0).max(0.0);
         let mut y = well.y + well.h + 4.0;
         let name = fit(ui, spec.name, name_size, Weight::SemiBold, text_w);
-        let name_color = if spec.open { rgb(TEXT) } else { muted };
+        let name_color = if spec.open { rgb(TEXT) } else { rgb(0xc7d2e4) };
         ui.text(text_x, y, &name, name_size, Weight::SemiBold, name_color);
-        y += ui.line_height(name_size) + 2.0;
+        y += ui.line_height(name_size) + 3.0;
+        let mut right = row.x + row.w - 6.0;
         if let Some(pill) = &spec.pill {
-            let width = pill_width(ui, pill);
-            self.draw_pill(ui, text_x + width, y + 5.5, pill);
-        } else {
-            let status = fit(ui, spec.status, state_size, Weight::Regular, text_w);
-            ui.text(
-                text_x,
-                y,
-                &status,
-                state_size,
-                Weight::Regular,
-                spec.status_color,
-            );
+            right -= self.draw_pill(ui, right, y + 5.0, pill) + 4.0;
         }
+        let status = fit(
+            ui,
+            spec.status,
+            state_size,
+            Weight::Regular,
+            (right - text_x).max(0.0),
+        );
+        let sy = y + (10.0 - ui.line_height(state_size)) / 2.0 + 0.2;
+        ui.text(
+            text_x,
+            sy,
+            &status,
+            state_size,
+            Weight::Regular,
+            spec.status_color,
+        );
         self.push(row, spec.hit);
     }
 
