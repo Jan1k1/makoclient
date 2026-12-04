@@ -637,9 +637,10 @@ impl ModMenu {
             (false, Offer::Code) => "Code only",
             _ => text.as_ref(),
         };
+        let pill_right = x + ui.text_width(price, 4.6, Weight::SemiBold) + 17.5;
         self.draw_pill(
             ui,
-            x + ui.text_width(price, 4.6, Weight::SemiBold) + 17.5,
+            pill_right,
             y + 5.5,
             &Pill {
                 text: price,
