@@ -17,7 +17,7 @@ use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
 use crate::hearts::{self, HeartBar};
 use crate::player_model::{
     ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CapeSwing, INVENTORY_DEPTH,
-    InventoryLook, PARTS, PIXEL, PartKind, PlayerPose, Skeleton, SkinBox, armour_boxes,
+    InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose, Skeleton, SkinBox, armour_boxes,
     armour_layer, box_faces, cape_matrix, corpse_root_matrix, display_matrix, entity_shade,
     hand_matrix, inventory_light, inventory_matrix, old_held_matrix, render_feet, root_matrix,
     skin_boxes, sleep_root_matrix,
@@ -42,6 +42,20 @@ const BANNER_TOP: u32 = MAP_TOP + MAP_AREA_HEIGHT;
 pub const SHEET_HEIGHT: u32 = BANNER_TOP + BANNER_BAND_HEIGHT;
 const _: () = assert!(SHEET_HEIGHT <= 8192);
 pub const HD_CAPES: u16 = 3;
+const FLOATING_CAPE_STRIPS: usize = 8;
+const FLOATING_CAPE_HALF: f32 = 0.5;
+const FLOATING_CAPE_BACK: f32 = 0.125;
+
+#[derive(Debug, Clone, Copy)]
+pub struct FloatingCape {
+    pub slot: u16,
+    pub anchor: (f32, f32),
+    pub height: f32,
+    pub yaw: f32,
+    pub time: f32,
+    pub wave: f32,
+}
+
 pub const HD_CAPE_SCALE: u32 = 15;
 pub const HD_CAPE_WIDTH: u32 = 22 * HD_CAPE_SCALE;
 pub const HD_CAPE_HEIGHT: u32 = 17 * HD_CAPE_SCALE;
@@ -781,6 +795,70 @@ impl EntityMesh {
     ) {
         let look = InventoryLook::new(mouse_dx, mouse_dy);
         self.posed_player(player, anchor, look, scale, held, crown);
+    }
+
+    pub fn floating_cape(&mut self, cape: &FloatingCape) {
+        let look = InventoryLook {
+            body_yaw: cape.yaw,
+            head_yaw: 0.0,
+            head_pitch: 0.0,
+            tilt: 0.0,
+        };
+        let gui = inventory_matrix(
+            cape.anchor.0,
+            cape.anchor.1,
+            cape.height / MODEL_SCALE,
+            look,
+        );
+        let centre = Mat4::from_translation(Vec3::new(
+            0.0,
+            MODEL_LIFT - FLOATING_CAPE_HALF,
+            -FLOATING_CAPE_BACK,
+        ));
+        let m = cape_matrix(
+            gui * root_matrix(Vec3::ZERO, cape.yaw, false) * centre,
+            CapeSwing::default(),
+            false,
+        );
+        let (origin, scale) = if let Some(index) = hd_cape_index(cape.slot) {
+            self.hd_capes |= 1 << index;
+            (hd_cape_origin(index), HD_CAPE_SCALE as f32)
+        } else {
+            (slot_origin(cape.slot), 1.0)
+        };
+        let light = inventory_light();
+        let faces = box_faces(&CAPE_BOX);
+        let strips = FLOATING_CAPE_STRIPS as f32;
+        for face in &faces[..4] {
+            let normal = m.transform_vector3(face.normal).normalize_or_zero();
+            let shade = entity_shade(light * normal);
+            let color = [shade, shade, shade, 1.0];
+            let [u0, v0, u1, v1] = face.uv.map(|c| c * scale);
+            let [c0, c1, c2, c3] = face.corners;
+            let row = |t: f32| {
+                let sway = cape.wave * t * (cape.time * 1.7 + t * 4.2).sin();
+                let at = |a: Vec3, b: Vec3| {
+                    let p = a + (b - a) * t;
+                    Vec3::new(p.x, p.y, p.z + sway)
+                };
+                (at(c0, c3), at(c1, c2))
+            };
+            for strip in 0..FLOATING_CAPE_STRIPS {
+                let (ta, tb) = (strip as f32 / strips, (strip + 1) as f32 / strips);
+                let (left_a, right_a) = row(ta);
+                let (left_b, right_b) = row(tb);
+                let corners =
+                    [left_a, right_a, right_b, left_b].map(|c| m.transform_point3(c * PIXEL));
+                let (va, vb) = (v0 + (v1 - v0) * ta, v0 + (v1 - v0) * tb);
+                let uv = [
+                    sheet_uv(origin, u0, va),
+                    sheet_uv(origin, u1, va),
+                    sheet_uv(origin, u1, vb),
+                    sheet_uv(origin, u0, vb),
+                ];
+                self.quad(Layer::Model, corners, uv, color, [1.0, 0.0]);
+            }
+        }
     }
 
     pub fn showcase_player(

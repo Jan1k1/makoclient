@@ -3,11 +3,11 @@ use std::sync::Arc;
 use mako_render::{Color, Ui, Weight, rgb, rgba};
 
 use super::{
-    CARD_RADIUS, DANGER, Glyph, Hit, ModMenu, STORE_BUTTON_H, TEXT, alpha, cosmetics_icon, fit,
+    DANGER, Glyph, Hit, ModMenu, STORE_BUTTON_H, TEXT, alpha, cosmetics_icon, fit, glyph_icon,
     lock_icon, outline,
 };
 use crate::cosmetics::{self, CapeChoice};
-use crate::mod_preview::LockerPreview;
+use crate::mod_preview::{FloatCape, LockerPreview};
 use crate::mods::Mods;
 use crate::store::{CAPE_H, CAPE_W, Offer};
 use crate::widgets::Rect;
@@ -17,18 +17,22 @@ pub(super) const START_YAW: f32 = 155.0;
 pub(super) const SPIN_DEGREES: f32 = 14.0;
 pub(super) const DRAG_DEGREES: f32 = 0.8;
 
-const STAGE_SHARE: f32 = 0.4;
-const STAGE_MIN_W: f32 = 150.0;
-const STAGE_MAX_W: f32 = 380.0;
-const COLUMN_GAP: f32 = 18.0;
-const TILE_GAP: f32 = 6.0;
-const TILE_RATIO: f32 = 1.45;
-const TILE_MIN_W: f32 = 60.0;
-const TILE_MAX_W: f32 = 96.0;
-const TILE_PAD: f32 = 6.0;
-const TAB_SIZE: f32 = 6.6;
-const TABS_H: f32 = 20.0;
+const SOON_TOP: [&str; 4] = ["Wings", "Hats", "Emotes", "Badges"];
+const SOON_BOTTOM: &str = "Outfits";
+const CATEGORY_W: f32 = 88.0;
+const CATEGORY_H: f32 = 17.0;
+const LIST_MIN_W: f32 = 150.0;
+const LIST_MAX_W: f32 = 230.0;
+const LIST_SHARE: f32 = 0.36;
+const COLUMN_GAP: f32 = 14.0;
+const ROW_HEIGHT: f32 = 30.0;
+const THUMB_W: f32 = 20.0;
 const ENTER_CODE_W: f32 = 70.0;
+const BOB: f32 = 0.035;
+const SWAY_DEGREES: f32 = 55.0;
+const WAVE_PIXELS: f32 = 0.9;
+const HOVER_SECONDS: f32 = 0.18;
+const MAX_HOVER_ENTRIES: usize = 64;
 const SERVER_NOTE: &str = "This server turns cosmetics off. Others will not see yours here.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,161 +106,359 @@ pub(super) fn cape_art(
     }
 }
 
-fn grid_layout(count: usize, (w, h): (f32, f32)) -> (usize, f32) {
-    let count = count.max(1);
-    let mut best: Option<(usize, f32)> = None;
-    for columns in 1..=count {
-        let rows = count.div_ceil(columns);
-        let by_w = (w - (columns - 1) as f32 * TILE_GAP) / columns as f32;
-        let by_h = (h - (rows - 1) as f32 * TILE_GAP) / rows as f32 / TILE_RATIO;
-        let tile = by_w.min(by_h).min(TILE_MAX_W).floor();
-        if tile >= TILE_MIN_W && best.is_none_or(|(_, size)| tile >= size) {
-            best = Some((columns, tile));
-        }
-    }
-    best.unwrap_or_else(|| {
-        let columns = (((w + TILE_GAP) / (TILE_MIN_W + TILE_GAP)).floor() as usize).max(1);
-        let tile = (w - (columns - 1) as f32 * TILE_GAP) / columns as f32;
-        (columns, tile.clamp(TILE_MIN_W.min(w), TILE_MAX_W).floor())
-    })
+pub(super) struct CapeRow<'a> {
+    pub hit: Hit,
+    pub choice: CapeChoice,
+    pub name: &'a str,
+    pub status: &'a str,
+    pub status_color: Color,
+    pub note: Option<(&'a str, Color)>,
+    pub selected: bool,
+    pub equipped: bool,
+    pub open: bool,
+    pub phase: f32,
 }
 
 impl ModMenu {
-    pub(super) fn draw_locker(&mut self, ui: &mut Ui, body: Rect, mods: &Mods, gui_scale: f32) {
-        let top = self.draw_locker_tabs(ui, body);
-        let content = Rect::new(body.x, top, body.w, (body.y + body.h - top).max(0.0));
-        let stage_w = (content.w * STAGE_SHARE)
-            .clamp(STAGE_MIN_W, STAGE_MAX_W)
-            .min(content.w)
-            .floor();
-        let stage = Rect::new(
-            content.x + content.w - stage_w,
-            content.y,
-            stage_w,
-            content.h,
-        );
-        let col = Rect::new(
-            content.x,
-            content.y,
-            (stage.x - COLUMN_GAP - content.x).max(0.0),
-            content.h,
-        );
-        self.draw_locker_items(ui, col);
-        self.draw_locker_stage(ui, stage, gui_scale, mods.cosmetics_allowed());
+    pub(super) fn hovered_cape(&self) -> Option<CapeChoice> {
+        match self.hovered {
+            Some(Hit::Cape(choice)) => Some(choice),
+            Some(Hit::StoreCard(index)) => crate::store::items().get(index).and_then(|i| i.cape),
+            _ => None,
+        }
     }
 
-    fn draw_locker_tabs(&mut self, ui: &mut Ui, body: Rect) -> f32 {
-        let mut x = body.x;
-        for (i, (label, _)) in TABS.iter().enumerate() {
+    pub(super) fn step_cape_hover(&mut self, dt: f32) {
+        self.cape_clock = (self.cape_clock + dt) % 3600.0;
+        let hot = self.hovered_cape();
+        for (choice, amount) in &mut self.cape_hover {
+            let target = if Some(*choice) == hot { 1.0 } else { 0.0 };
+            let step = dt / HOVER_SECONDS;
+            *amount = if *amount < target {
+                (*amount + step).min(target)
+            } else {
+                (*amount - step).max(target)
+            };
+        }
+    }
+
+    fn cape_hover_of(&mut self, choice: CapeChoice) -> f32 {
+        if let Some((_, amount)) = self.cape_hover.iter().find(|(c, _)| *c == choice) {
+            return *amount;
+        }
+        if self.cape_hover.len() < MAX_HOVER_ENTRIES {
+            self.cape_hover.push((choice, 0.0));
+        }
+        0.0
+    }
+
+    pub(super) fn float_cape(
+        &mut self,
+        ui: &Ui,
+        choice: CapeChoice,
+        center: (f32, f32),
+        height: f32,
+        phase: f32,
+        gui_scale: f32,
+    ) {
+        let hover = self.cape_hover_of(choice);
+        let clock = self.cape_clock;
+        let bob = (clock * 1.3 + phase).sin() * height * BOB;
+        let sway = (clock * 0.55 + phase).sin() * SWAY_DEGREES * (1.0 - hover);
+        let wave = WAVE_PIXELS * (1.0 - 0.6 * hover);
+        self.float_capes.push(FloatCape::new(
+            ui,
+            (center.0, center.1 + bob),
+            height,
+            180.0 + sway,
+            clock + phase,
+            wave,
+            choice,
+            gui_scale,
+        ));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn cape_thumb(
+        &mut self,
+        ui: &mut Ui,
+        choice: CapeChoice,
+        rect: Rect,
+        view: Rect,
+        phase: f32,
+        gui_scale: f32,
+        open: bool,
+    ) {
+        let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        let no_art = choice.thumbnail().is_empty() && choice.hd().is_none();
+        if no_art {
+            cosmetics_icon(ui, center, (rect.h * 0.16).max(3.0), self.palette.muted);
+        } else if rect.y >= view.y && rect.y + rect.h <= view.y + view.h {
+            self.float_cape(ui, choice, center, rect.h * 0.92, phase, gui_scale);
+        } else {
+            cape_art(
+                ui,
+                choice,
+                center,
+                rect.h * 0.85,
+                if open { 1.0 } else { 0.4 },
+            );
+        }
+    }
+
+    pub(super) fn draw_cape_row(
+        &mut self,
+        ui: &mut Ui,
+        row: Rect,
+        view: Rect,
+        spec: &CapeRow<'_>,
+        gui_scale: f32,
+    ) {
+        let muted = self.palette.muted;
+        let accent = self.palette.accent;
+        if spec.selected || self.is_hovered(spec.hit) {
+            let tint = if spec.selected { 0.075 } else { 0.045 };
+            ui.rect(row.x, row.y, row.w, row.h, rgba(TEXT, tint), 5.0);
+        }
+        if spec.equipped {
+            ui.rect(row.x, row.y + 5.0, 1.8, row.h - 10.0, accent, 0.9);
+        }
+        if self.is_focused(spec.hit) {
+            outline(ui, row, accent, 5.0);
+        }
+        let thumb = Rect::new(row.x + 8.0, row.y + 2.0, THUMB_W, row.h - 4.0);
+        self.cape_thumb(
+            ui,
+            spec.choice,
+            thumb,
+            view,
+            spec.phase,
+            gui_scale,
+            spec.open,
+        );
+        if !spec.open {
+            lock_icon(ui, (thumb.x + thumb.w - 1.0, thumb.y + 3.0), 2.0, muted);
+        }
+
+        let (name_size, state_size) = (6.0, 4.8);
+        let text_x = thumb.x + thumb.w + 9.0;
+        let mut right = row.x + row.w - 7.0;
+        if let Some((note, color)) = spec.note {
+            let w = ui.text_width(note, state_size, Weight::SemiBold);
+            let y = row.y + (row.h - ui.line_height(state_size)) / 2.0;
+            ui.text(right - w, y, note, state_size, Weight::SemiBold, color);
+            right -= w + 6.0;
+        }
+        let text_w = (right - text_x).max(0.0);
+        let block = ui.line_height(name_size) + ui.line_height(state_size) + 1.0;
+        let mut y = row.y + (row.h - block) / 2.0;
+        let name = fit(ui, spec.name, name_size, Weight::SemiBold, text_w);
+        let name_color = if spec.open { rgb(TEXT) } else { muted };
+        ui.text(text_x, y, &name, name_size, Weight::SemiBold, name_color);
+        y += ui.line_height(name_size) + 1.0;
+        let status = fit(ui, spec.status, state_size, Weight::Regular, text_w);
+        ui.text(
+            text_x,
+            y,
+            &status,
+            state_size,
+            Weight::Regular,
+            spec.status_color,
+        );
+        self.push(row, spec.hit);
+    }
+
+    pub(super) fn draw_locker(&mut self, ui: &mut Ui, body: Rect, mods: &Mods, gui_scale: f32) {
+        let list_w = (body.w * LIST_SHARE)
+            .clamp(LIST_MIN_W, LIST_MAX_W)
+            .min(body.w)
+            .floor();
+        let categories = Rect::new(body.x, body.y, CATEGORY_W.min(body.w / 3.0), body.h);
+        let list = Rect::new(body.x + body.w - list_w, body.y, list_w, body.h);
+        let stage_x = categories.x + categories.w + COLUMN_GAP;
+        let stage = Rect::new(
+            stage_x,
+            body.y,
+            (list.x - COLUMN_GAP - stage_x).max(0.0),
+            body.h,
+        );
+        self.draw_locker_categories(ui, categories);
+        self.draw_locker_list(ui, list, gui_scale);
+        self.draw_locker_stage(ui, stage, gui_scale, mods.cosmetics_allowed());
+        ui.split_for_models();
+    }
+
+    fn draw_locker_categories(&mut self, ui: &mut Ui, col: Rect) {
+        let muted = self.palette.muted;
+        let mut y = col.y;
+        for (i, (label, glyph)) in TABS.iter().enumerate() {
             let hit = Hit::LockerTab(i);
+            let row = Rect::new(col.x, y, col.w, CATEGORY_H);
             let active = self.locker_tab == i;
-            let w = ui.text_width(label, TAB_SIZE, Weight::SemiBold);
-            let rect = Rect::new(x, body.y, w, ui.line_height(TAB_SIZE) + 3.0);
+            if active {
+                ui.rect(row.x, row.y, row.w, row.h, self.palette.control, 5.0);
+                ui.rect(
+                    row.x,
+                    row.y + 4.0,
+                    1.8,
+                    row.h - 8.0,
+                    self.palette.accent,
+                    0.9,
+                );
+            } else if self.is_hovered(hit) {
+                ui.rect(row.x, row.y, row.w, row.h, self.palette.card_hover, 5.0);
+            }
+            if self.is_focused(hit) {
+                outline(ui, row, self.palette.accent, 5.0);
+            }
             let color = if active || self.is_hovered(hit) {
                 rgb(TEXT)
             } else {
-                self.palette.muted
+                muted
             };
-            ui.text(x, body.y, label, TAB_SIZE, Weight::SemiBold, color);
-            if active {
-                ui.rect(x, rect.y + rect.h - 1.0, w, 1.0, self.palette.accent, 0.5);
-            }
-            if self.is_focused(hit) {
-                outline(ui, rect, self.palette.accent, 2.0);
-            }
-            self.push(rect, hit);
-            x += w + 14.0;
+            glyph_icon(ui, *glyph, (row.x + 9.0, row.y + row.h / 2.0), 4.6, color);
+            let ty = row.y + (row.h - ui.line_height(5.8)) / 2.0;
+            ui.text(row.x + 18.0, ty, label, 5.8, Weight::SemiBold, color);
+            let number = count(i).saturating_sub(1).to_string();
+            let w = ui.text_width(&number, 4.8, Weight::Regular);
+            let ny = row.y + (row.h - ui.line_height(4.8)) / 2.0;
+            ui.text(
+                row.x + row.w - w - 6.0,
+                ny,
+                &number,
+                4.8,
+                Weight::Regular,
+                muted,
+            );
+            self.push(row, hit);
+            y += CATEGORY_H + 2.0;
         }
-        body.y + TABS_H
+        for label in SOON_TOP {
+            self.draw_soon_row(ui, Rect::new(col.x, y, col.w, CATEGORY_H), label);
+            y += CATEGORY_H + 2.0;
+        }
+        let bottom = col.y + col.h - CATEGORY_H;
+        self.draw_soon_row(
+            ui,
+            Rect::new(col.x, bottom.max(y), col.w, CATEGORY_H),
+            SOON_BOTTOM,
+        );
     }
 
-    fn draw_locker_items(&mut self, ui: &mut Ui, col: Rect) {
-        let list = items(self.locker_tab.min(TABS.len() - 1));
-        let (columns, tile_w) = grid_layout(list.len(), (col.w, col.h));
-        let tile_h = (tile_w * TILE_RATIO).floor();
-        let rows = list.len().div_ceil(columns);
-        let content = (rows as f32 * (tile_h + TILE_GAP) - TILE_GAP).max(0.0);
-        self.list_scroll.set_max(content - col.h);
+    fn draw_soon_row(&self, ui: &mut Ui, row: Rect, label: &str) {
+        let dim = alpha(self.palette.muted, 0.5);
+        glyph_icon(
+            ui,
+            Glyph::Locker,
+            (row.x + 9.0, row.y + row.h / 2.0),
+            4.6,
+            dim,
+        );
+        let ty = row.y + (row.h - ui.line_height(5.8)) / 2.0;
+        ui.text(row.x + 18.0, ty, label, 5.8, Weight::SemiBold, dim);
+        let w = ui.text_width("soon", 4.2, Weight::Regular);
+        let sy = row.y + (row.h - ui.line_height(4.2)) / 2.0;
+        ui.text(
+            row.x + row.w - w - 6.0,
+            sy,
+            "soon",
+            4.2,
+            Weight::Regular,
+            alpha(self.palette.muted, 0.4),
+        );
+    }
+
+    fn draw_locker_list(&mut self, ui: &mut Ui, col: Rect, gui_scale: f32) {
+        let muted = self.palette.muted;
+        let footer_h = 16.0;
+        let list = Rect::new(col.x, col.y, col.w, (col.h - footer_h - 4.0).max(0.0));
+        let tab = self.locker_tab.min(TABS.len() - 1);
+        let choices = items(tab);
+        let content = (choices.len() as f32 * ROW_HEIGHT - 2.0).max(0.0);
+        self.list_scroll.set_max(content - list.h);
         let offset = self.list_scroll.offset();
-        self.set_clip(ui, Some(col));
-        for (n, &choice) in list.iter().enumerate() {
-            let tile = Rect::new(
-                col.x + (n % columns) as f32 * (tile_w + TILE_GAP),
-                col.y + (n / columns) as f32 * (tile_h + TILE_GAP) - offset,
-                tile_w,
-                tile_h,
+        let equipped = cosmetics::effective();
+        self.set_clip(ui, Some(list));
+        for (n, &choice) in choices.iter().enumerate() {
+            let row = Rect::new(
+                list.x,
+                list.y + n as f32 * ROW_HEIGHT - offset,
+                list.w - 4.0,
+                ROW_HEIGHT - 2.0,
             );
-            if tile.y + tile.h >= col.y && tile.y <= col.y + col.h {
-                self.draw_locker_tile(ui, tile, choice);
+            if row.y + row.h < list.y || row.y > list.y + list.h {
+                continue;
             }
+            let open = cosmetics::unlocked(choice);
+            let is_equipped = choice == equipped;
+            let (status, color) = if is_equipped {
+                (Arc::<str>::from("Equipped"), self.palette.accent_text)
+            } else if open {
+                (
+                    if choice == CapeChoice::NONE {
+                        Arc::<str>::from("Wear no cape")
+                    } else {
+                        Arc::<str>::from("Owned")
+                    },
+                    alpha(muted, 0.8),
+                )
+            } else {
+                (choice.locked_hint(), alpha(muted, 0.8))
+            };
+            let label = choice.label();
+            let spec = CapeRow {
+                hit: Hit::Cape(choice),
+                choice,
+                name: &label,
+                status: &status,
+                status_color: color,
+                note: None,
+                selected: choice == self.locker_pick,
+                equipped: is_equipped,
+                open,
+                phase: n as f32 * 1.7,
+            };
+            self.draw_cape_row(ui, row, list, &spec, gui_scale);
         }
         self.set_clip(ui, None);
         self.scrollbar(
             ui,
-            Rect::new(col.x + col.w - 2.5, col.y, 2.5, col.h),
+            Rect::new(list.x + list.w - 2.5, list.y, 2.5, list.h),
             self.list_scroll,
             content,
         );
-    }
 
-    fn draw_locker_tile(&mut self, ui: &mut Ui, tile: Rect, choice: CapeChoice) {
-        let muted = self.palette.muted;
-        let accent = self.palette.accent;
-        let hit = Hit::Cape(choice);
-        let open = cosmetics::unlocked(choice);
-        let equipped = choice == cosmetics::effective();
-        if self.is_hovered(hit) {
-            ui.rect(
-                tile.x,
-                tile.y,
-                tile.w,
-                tile.h,
-                rgba(TEXT, 0.05),
-                CARD_RADIUS,
-            );
-        }
-        if equipped {
-            ui.stroke(tile.x, tile.y, tile.w, tile.h, accent, CARD_RADIUS, 1.0);
-        }
-        if self.is_focused(hit) {
-            outline(ui, tile, accent, CARD_RADIUS);
-        }
-
-        let name_size = 6.0;
-        let state_size = 4.8;
-        let text_h = ui.line_height(name_size) + ui.line_height(state_size) + 1.0;
-        let art = Rect::new(
-            tile.x + TILE_PAD,
-            tile.y + TILE_PAD,
-            tile.w - 2.0 * TILE_PAD,
-            (tile.h - 3.0 * TILE_PAD - text_h).max(0.0),
+        let footer = Rect::new(col.x, col.y + col.h - footer_h, col.w, footer_h);
+        let hit = Hit::Redeem;
+        let hovered = self.is_hovered(hit);
+        let size = 5.2;
+        let ty = footer.y + (footer.h - ui.line_height(size)) / 2.0;
+        ui.text(
+            footer.x + 6.0,
+            ty,
+            "Have a code?",
+            size,
+            Weight::Regular,
+            muted,
         );
-        let middle = (art.x + art.w / 2.0, art.y + art.h / 2.0);
-        if cosmetics::hd_face(choice).is_none() && choice.thumbnail().is_empty() {
-            cosmetics_icon(ui, middle, (art.h * 0.16).max(3.0), muted);
+        let lead = ui.text_width("Have a code? ", size, Weight::Regular);
+        let color = if hovered {
+            rgb(TEXT)
         } else {
-            cape_art(ui, choice, middle, art.h, if open { 1.0 } else { 0.4 });
-        }
-        if !open {
-            lock_icon(ui, (art.x + art.w - 3.0, art.y + 3.0), 2.2, muted);
-        }
-
-        let text_x = tile.x + TILE_PAD;
-        let text_w = tile.w - 2.0 * TILE_PAD;
-        let mut y = art.y + art.h + TILE_PAD;
-        let name = fit(ui, &choice.label(), name_size, Weight::SemiBold, text_w);
-        let name_color = if open { rgb(TEXT) } else { muted };
-        ui.text(text_x, y, &name, name_size, Weight::SemiBold, name_color);
-        y += ui.line_height(name_size) + 1.0;
-        let (state, color) = if equipped {
-            ("Equipped", self.palette.accent_text)
-        } else if open {
-            ("Click to wear", alpha(muted, 0.7))
-        } else {
-            ("Locked", alpha(muted, 0.7))
+            self.palette.accent_text
         };
-        ui.text(text_x, y, state, state_size, Weight::Regular, color);
-        self.push(tile, hit);
+        ui.text(
+            footer.x + 6.0 + lead,
+            ty,
+            "Redeem",
+            size,
+            Weight::SemiBold,
+            color,
+        );
+        if self.is_focused(hit) {
+            outline(ui, footer, self.palette.accent, 4.0);
+        }
+        self.push(footer, hit);
     }
 
     fn draw_locker_stage(&mut self, ui: &mut Ui, stage: Rect, gui_scale: f32, allowed: bool) {
@@ -288,7 +490,6 @@ impl ModMenu {
         let center_x = model.x + model.w / 2.0;
         let model_h = (model.h * 0.9).min(model.w * 1.6);
         self.push(model, Hit::LockerStage);
-        ui.split_for_models();
         self.locker_preview = Some(LockerPreview::new(
             ui,
             (center_x, model.y + model.h * 0.96),
@@ -333,36 +534,5 @@ impl ModMenu {
         if !allowed {
             line(ui, y + 4.0, SERVER_NOTE, 4.8, Weight::Regular, rgb(DANGER));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn two_items_get_large_tiles_side_by_side() {
-        let (columns, tile) = grid_layout(2, (260.0, 180.0));
-        assert_eq!(columns, 2);
-        assert_eq!(tile, TILE_MAX_W);
-        assert!(2.0 * tile + TILE_GAP <= 260.0);
-        assert!(tile * TILE_RATIO <= 180.0);
-    }
-
-    #[test]
-    fn tiles_never_grow_past_the_cap_or_shrink_below_the_minimum() {
-        let (_, tile) = grid_layout(1, (600.0, 600.0));
-        assert_eq!(tile, TILE_MAX_W);
-        let (columns, tile) = grid_layout(40, (260.0, 120.0));
-        assert!(tile >= TILE_MIN_W);
-        assert!(columns as f32 * (tile + TILE_GAP) - TILE_GAP <= 260.0);
-    }
-
-    #[test]
-    fn many_items_fit_without_scrolling_when_they_can() {
-        let (columns, tile) = grid_layout(6, (300.0, 240.0));
-        let rows = 6usize.div_ceil(columns);
-        assert!(rows as f32 * (tile * TILE_RATIO + TILE_GAP) - TILE_GAP <= 240.0);
-        assert!(columns as f32 * (tile + TILE_GAP) - TILE_GAP <= 300.0);
     }
 }

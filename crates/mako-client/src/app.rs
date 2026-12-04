@@ -8407,11 +8407,20 @@ impl App {
                 &self.own_skin_look(),
                 self.skins_loaded,
             );
-        } else if let Some(preview) = self.mod_menu.locker_preview() {
+        } else if self.mod_menu.locker_preview().is_some()
+            || !self.mod_menu.floating_capes().is_empty()
+        {
             gui_models.clear();
-            let look = self.own_skin_look();
-            let cape = self.cosmetic_cape(preview.cape()).or(look.cape);
-            preview.draw(&mut gui_models, &look, cape, self.skins_loaded);
+            if let Some(preview) = self.mod_menu.locker_preview() {
+                let look = self.own_skin_look();
+                let cape = self.cosmetic_cape(preview.cape()).or(look.cape);
+                preview.draw(&mut gui_models, &look, cape, self.skins_loaded);
+            }
+            for floating in self.mod_menu.floating_capes() {
+                if let Some(slot) = self.cosmetic_cape(floating.choice()) {
+                    floating.draw(&mut gui_models, slot);
+                }
+            }
         } else {
             let preview = preview.or_else(|| self.doll_preview().filter(|_| doll_shown));
             self.push_inventory_player(&mut gui_models, preview);
