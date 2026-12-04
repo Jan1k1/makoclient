@@ -933,7 +933,7 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         | "inventory-hud-editor"
         | "hud-editor-sakura"
         | "hub-sakura" => Some(ModPage::HudEditor),
-        "store" => Some(ModPage::Store),
+        "store" | "store-coins" | "store-explore" => Some(ModPage::Store),
         "store-owned" | "store-side" => {
             use crate::cosmetics::{CapeChoice, Claim, Owned, set, set_claim, set_owned};
             set_owned(Owned::from_items(["beta", "mako_beta"]));
@@ -941,10 +941,15 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             set_claim(Claim::Done("Claimed: Beta access, Mako Beta.".into()));
             Some(ModPage::Store)
         }
-        "locker" => {
+        "locker" | "locker-hats" => {
             crate::cosmetics::set(
                 crate::cosmetics::CapeChoice::from_item("mako_beta").unwrap_or_default(),
             );
+            if name == "locker-hats" {
+                use crate::cosmetics::{Owned, set_owned};
+                set_owned(Owned::from_items(["mako_beta", "hat_top_hat", "hat_halo"]));
+                crate::model_cosmetics::set_hat(Some("hat_top_hat"));
+            }
             Some(ModPage::Locker)
         }
         "import" | "import-plan" | "import-done" | "import-empty" => Some(ModPage::Settings),
@@ -1062,8 +1067,11 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         let mut menu = ModMenu::new();
         if name == "themes-title" {
             menu.open_themes();
-        } else if name == "locker" {
+        } else if name == "locker" || name == "locker-hats" {
             menu.open_locker();
+            if name == "locker-hats" {
+                menu.set_locker_tab(1);
+            }
         } else {
             menu.open(page);
         }
@@ -1432,6 +1440,7 @@ fn interaction_particles(
 
 const SKIN_SLOT: u16 = 0;
 const CAPE_SLOT: u16 = 1;
+const FLOAT_SLOT_BASE: u16 = 2;
 
 fn load_custom(renderer: &mut Renderer, scene: &Scene) -> Result<(Option<u16>, Option<u16>)> {
     let mut slots = (None, None);
@@ -1891,6 +1900,66 @@ const HATS_PER_SHOT: usize = 3;
 struct HatShot {
     side: bool,
     group: usize,
+}
+
+fn snapshot_hats() -> Result<()> {
+    let dir = std::env::var_os("MAKO_HATS_DIR").map_or_else(
+        || std::path::PathBuf::from(HATS_DIR),
+        std::path::PathBuf::from,
+    );
+    let mut folders: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+        .with_context(|| format!("cannot read {}", dir.display()))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.join("geometry.json").is_file())
+        .collect();
+    folders.sort();
+    let mut items = Vec::new();
+    for folder in folders {
+        let read = |name: &str| {
+            std::fs::read(folder.join(name))
+                .with_context(|| format!("cannot read {}/{name}", folder.display()))
+        };
+        let meta: serde_json::Value = serde_json::from_slice(&read("item.json")?)?;
+        let attach = meta["attach"]
+            .as_str()
+            .and_then(mako_render::Attach::from_name)
+            .context("item.json needs a valid attach")?;
+        let (model, image) = crate::model_cosmetics::read_art(
+            &read("geometry.json")?,
+            &read("texture.png")?,
+            attach,
+        )?;
+        let text = |key: &str| -> Arc<str> { meta[key].as_str().unwrap_or_default().into() };
+        let source = match meta["source"].as_str() {
+            Some("coins") => crate::cosmetics::Source::Coins,
+            Some("free") => crate::cosmetics::Source::Free,
+            _ => crate::cosmetics::Source::Code,
+        };
+        let id = text("item");
+        items.push(crate::model_cosmetics::ModelItem {
+            item: id.clone(),
+            label: text("label"),
+            hint: text("hint"),
+            locked: text("locked"),
+            about: text("about"),
+            order: meta["order"].as_i64().unwrap_or(0),
+            key: id,
+            attach,
+            over_armour: meta["over_armour"].as_bool().unwrap_or(false),
+            model: Arc::new(model),
+            texture: Arc::new(image),
+            meta: crate::cosmetics::ItemMeta {
+                source,
+                price_coins: meta["price_coins"]
+                    .as_u64()
+                    .and_then(|price| u32::try_from(price).ok()),
+                added: meta["added"].as_str().map(Arc::from),
+                ..crate::cosmetics::ItemMeta::default()
+            },
+        });
+    }
+    crate::model_cosmetics::apply(items);
+    Ok(())
 }
 
 fn hat_shot(name: Option<&str>) -> Option<HatShot> {
@@ -3640,6 +3709,12 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
     }
     let custom = load_custom(&mut renderer, scene)?;
+    if scene
+        .name
+        .is_some_and(|name| name.starts_with("locker") || name.starts_with("store"))
+    {
+        snapshot_hats()?;
+    }
     let mut mod_scene = mods_scene(scene);
     let scale = gui_scale(width, height);
     let view = Viewport::new(width, height, scale);
@@ -3751,7 +3826,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 }
             }
             Some("mods-profiles") => menu.show_profile_code_copied(mods),
-            Some("store-side") => menu.pick_store_item(0),
+            Some("store-side") => menu.open_store_view(crate::mod_menu::StoreView::Detail(0)),
+            Some("store-coins") => menu.open_store_view(crate::mod_menu::StoreView::Coins),
+            Some("store-explore") => menu.open_store_view(crate::mod_menu::StoreView::Explore),
             _ => {}
         }
         if let Some((x, y)) = scene.cursor {
@@ -3877,6 +3954,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     }
     let mut health_preview = None;
     let mut locker_preview = None;
+    let mut floating_capes = Vec::new();
+    let mut floating_hats = Vec::new();
+    let mut preview_hat: Option<String> = None;
     if let Some((mods, menu)) = &mut mod_scene {
         let live = menu.as_ref().is_some_and(|menu| menu.shows_hud());
         if menu.is_none() || live {
@@ -3890,6 +3970,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         if let Some(menu) = menu {
             health_preview = menu.draw(ui, view, mods, &frame);
             locker_preview = menu.locker_preview();
+            floating_capes = menu.floating_capes().to_vec();
+            floating_hats = menu.floating_hats().to_vec();
+            preview_hat = menu.preview_hat().map(str::to_owned);
         }
     }
     if scene.name == Some("screenshot-panel") {
@@ -4023,8 +4106,45 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             textured,
         );
     }
+    let mut float_slots: Vec<(crate::cosmetics::CapeChoice, u16)> = Vec::new();
+    for floating in &floating_capes {
+        let choice = floating.choice();
+        let known = float_slots.iter().find(|(c, _)| *c == choice).map(|e| e.1);
+        let hd = crate::cosmetics::hd_slot(choice);
+        let slot = hd.or(known).or_else(|| {
+            let slot = FLOAT_SLOT_BASE + float_slots.len() as u16;
+            let (_, png) = choice.texture()?;
+            let image = mako_assets::player_cape(&png).ok()?;
+            let placed = renderer.set_skin_slot(slot, &image);
+            placed.then(|| float_slots.push((choice, slot)))?;
+            Some(slot)
+        });
+        if let Some(slot) = slot {
+            floating.draw(renderer.gui_entities_mut(), slot);
+        }
+    }
+    for _ in 0..4 {
+        for hat in &floating_hats {
+            let _ = crate::model_cosmetics::worn(hat.item());
+        }
+        if let Some(hat) = &preview_hat {
+            let _ = crate::model_cosmetics::worn(hat);
+        }
+        crate::model_cosmetics::pump(&renderer);
+    }
+    for hat in &floating_hats {
+        if let Some(worn) = crate::model_cosmetics::worn(hat.item()) {
+            hat.draw(renderer.gui_entities_mut(), &worn);
+        }
+    }
     if let Some(preview) = locker_preview {
-        let hd = crate::cosmetics::hd_slot(preview.cape());
+        crate::model_cosmetics::wear(renderer.gui_entities_mut(), preview_hat.as_deref());
+        let worn = crate::cosmetics::hd_slot(preview.cape()).or_else(|| {
+            float_slots
+                .iter()
+                .find(|(choice, _)| *choice == preview.cape())
+                .map(|entry| entry.1)
+        });
         preview.draw(
             renderer.gui_entities_mut(),
             &crate::skins::Look {
@@ -4032,7 +4152,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 skin: custom.0,
                 cape: None,
             },
-            custom.1.or(hd),
+            custom.1.or(worn),
             textured,
         );
     }

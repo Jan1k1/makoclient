@@ -281,19 +281,29 @@ pub fn lockup(ui: &mut Ui, (x, y): (f32, f32), size: f32, name: bool, colors: Co
     }
     let text_x = x + mark_w + size * GAP;
     let at = Some((text_x, middle - line / 2.0));
-    mark_w + size * GAP + wordmark(ui, at, size, colors)
+    mark_w + size * GAP + wordmark(ui, at, size, colors, "CLIENT")
+}
+
+pub fn lockup_store(ui: &mut Ui, (x, y): (f32, f32), size: f32, colors: Colors) -> f32 {
+    let mark_h = size * MARK_HEIGHT;
+    let line = ui.line_height(size);
+    let middle = y + mark_h.max(line) / 2.0;
+    let mark_w = mark(ui, (x, middle - mark_h / 2.0), mark_h, colors);
+    let text_x = x + mark_w + size * GAP;
+    let at = Some((text_x, middle - line / 2.0));
+    mark_w + size * GAP + wordmark(ui, at, size, colors, "STORE")
 }
 
 fn wordmark_width(ui: &mut Ui, size: f32) -> f32 {
-    wordmark(ui, None, size, Colors::default())
+    wordmark(ui, None, size, Colors::default(), "CLIENT")
 }
 
-fn wordmark(ui: &mut Ui, at: Option<(f32, f32)>, size: f32, colors: Colors) -> f32 {
+fn wordmark(ui: &mut Ui, at: Option<(f32, f32)>, size: f32, colors: Colors, second: &str) -> f32 {
     let tracking = size * TRACKING;
     let space = ui.text_width(" ", size, Weight::Brand);
     let mut buf = [0u8; 4];
     let mut width = 0.0;
-    for (index, (word, color)) in [("MAKO", colors.body), ("CLIENT", colors.word)]
+    for (index, (word, color)) in [("MAKO", colors.body), (second, colors.word)]
         .into_iter()
         .enumerate()
     {
