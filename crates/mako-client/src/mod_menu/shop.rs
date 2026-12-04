@@ -4,10 +4,11 @@ use std::sync::Arc;
 use mako_render::{Color, Ui, Weight, rgb};
 
 use super::locker::{
-    COIN, COIN_RIM, CapeRow, Pill, PillIcon, ROW_HEIGHT, category_icon, pill_width,
+    COIN, COIN_RIM, CapeRow, Pill, PillIcon, ROW_GAP, TILE_H, TILE_RADIUS, TILE_W, pill_width,
 };
 use super::{
-    Hit, ModMenu, STORE_BUTTON_H, STORE_CLAIM_H, STORE_CLAIM_W, StoreView, TEXT, alpha, fit, wrap,
+    Hit, ModMenu, STORE_BUTTON_H, STORE_CLAIM_H, STORE_CLAIM_W, StoreView, TEXT, alpha,
+    centered_text, fit, wrap,
 };
 use crate::cosmetics::{CapeChoice, ItemMeta, Source};
 use crate::mod_preview::LockerPreview;
@@ -76,14 +77,10 @@ fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
 }
 
 const BAR_H: f32 = 14.0;
-const ROW_GAP: f32 = 4.0;
-const TWO_COLUMNS_W: f32 = 270.0;
-const HERO_MIN_H: f32 = 64.0;
-const HERO_MAX_H: f32 = 96.0;
+const HERO_MIN_H: f32 = 46.0;
+const HERO_MAX_H: f32 = 84.0;
 const CORNER: f32 = 11.0;
 const CORNER_INSET: f32 = 3.0;
-const CELL_W: f32 = 58.0;
-const CELL_THUMB: f32 = 32.0;
 const TABS: [&str; 4] = ["Home", "Explore", "Collections", "Creators"];
 const SOON: [(&str, usize); 5] = [
     ("Wings", 1),
@@ -164,9 +161,9 @@ impl ModMenu {
         self.draw_store_bar(ui, Rect::new(body.x, body.y, body.w, BAR_H));
         let view = Rect::new(
             body.x,
-            body.y + BAR_H + 7.0,
+            body.y + BAR_H + 10.0,
             body.w,
-            (body.h - BAR_H - 7.0).max(0.0),
+            (body.h - BAR_H - 10.0).max(0.0),
         );
         match self.store_view {
             StoreView::Home => self.draw_store_home(ui, view, &items, gui_scale),
@@ -247,11 +244,17 @@ impl ModMenu {
             super::outline(ui, pill, self.palette.accent, pill.h / 2.0);
         }
         self.push(pill, hit);
-    }
-
-    fn section_label(&self, ui: &mut Ui, x: f32, y: f32, text: &str) -> f32 {
-        ui.text(x + 1.0, y, text, 5.8, Weight::SemiBold, rgb(TEXT));
-        y + ui.line_height(5.8) + 4.0
+        let room = pill.x - 8.0 - x - 8.0;
+        let claim_w = STORE_CLAIM_W.min(150.0).min(room);
+        if claim_w >= 90.0 {
+            let claim = Rect::new(
+                pill.x - 8.0 - claim_w,
+                bar.y + (bar.h - STORE_CLAIM_H) / 2.0,
+                claim_w,
+                STORE_CLAIM_H,
+            );
+            self.draw_claim(ui, claim);
+        }
     }
 
     fn finish_scroll(&mut self, ui: &mut Ui, view: Rect, end: f32, offset: f32) {
@@ -270,29 +273,59 @@ impl ModMenu {
         let offset = self.list_scroll.offset();
         let top = view.y - offset;
         self.set_clip(ui, Some(view));
-        let hero_h = (view.h * 0.4).clamp(HERO_MIN_H, HERO_MAX_H);
+        let hero_h = (view.h * 0.28).clamp(HERO_MIN_H, HERO_MAX_H);
         let hero = Rect::new(view.x, top, view.w - 4.0, hero_h);
         self.draw_store_hero(ui, hero, view, items, gui_scale);
-        let mut y = top + hero_h + 12.0;
-        y = self.section_label(ui, view.x, y, "Categories");
-        y = self.draw_store_categories(ui, view, y, items, gui_scale) + 12.0;
-        y = self.section_label(ui, view.x, y, "Redeem a code");
-        let claim = Rect::new(view.x, y, (view.w - 4.0).min(STORE_CLAIM_W), STORE_CLAIM_H);
-        let message_h = ui.line_height(5.0) + 2.0;
-        if claim.y >= view.y && claim.y + claim.h + message_h <= view.y + view.h {
-            y = self.draw_claim(ui, claim);
-            self.set_clip(ui, Some(view));
-        } else {
-            y = claim.y + claim.h + message_h;
-        }
-        y += 12.0;
-        let label_h = ui.line_height(5.8) + 4.0;
-        if offset >= 0.5 || y + label_h + ROW_HEIGHT <= view.y + view.h {
-            self.section_label(ui, view.x, y, "All capes");
-        }
-        y += label_h;
+        let mut y = top + hero_h + 8.0;
+        y = self.draw_store_chips(ui, y, view) + 8.0;
         y = self.draw_store_rows(ui, view, y, items, gui_scale);
         self.finish_scroll(ui, view, y, offset);
+    }
+
+    fn draw_store_chips(&mut self, ui: &mut Ui, y: f32, view: Rect) -> f32 {
+        let size = 5.0;
+        let height = 12.0;
+        let hats = crate::model_cosmetics::items().len();
+        let capes = crate::store::items().len();
+        let mut x = view.x;
+        let live = [("Capes", capes, 1), ("Hats", hats, 4)];
+        for (label, count, tab) in live {
+            let text = format!("{label} {count}");
+            let width = ui.text_width(&text, size, Weight::SemiBold) + 14.0;
+            let chip = Rect::new(x, y, width, height);
+            let hit = Hit::StoreTab(tab);
+            let fill = if self.is_hovered(hit) {
+                self.palette.control_hover
+            } else {
+                self.palette.control
+            };
+            ui.rect(chip.x, chip.y, chip.w, chip.h, fill, height / 2.0);
+            centered_text(ui, chip, &text, size, Weight::SemiBold, rgb(TEXT));
+            self.push(chip, hit);
+            x += width + 5.0;
+        }
+        for (label, _) in SOON {
+            let width = ui.text_width(label, size, Weight::SemiBold) + 14.0;
+            ui.rect(
+                x,
+                y,
+                width,
+                height,
+                alpha(self.palette.control, 0.5),
+                height / 2.0,
+            );
+            let chip = Rect::new(x, y, width, height);
+            centered_text(
+                ui,
+                chip,
+                label,
+                size,
+                Weight::SemiBold,
+                alpha(self.palette.muted, 0.45),
+            );
+            x += width + 5.0;
+        }
+        y + height
     }
 
     fn draw_store_explore(&mut self, ui: &mut Ui, view: Rect, items: &[Item], gui_scale: f32) {
@@ -436,92 +469,6 @@ impl ModMenu {
         self.push(hero, hit);
     }
 
-    fn draw_store_categories(
-        &mut self,
-        ui: &mut Ui,
-        view: Rect,
-        y: f32,
-        items: &[Item],
-        gui_scale: f32,
-    ) -> f32 {
-        let (name_size, sub_size) = (5.4, 4.2);
-        let height = CELL_THUMB + 4.0 + ui.line_height(name_size) + ui.line_height(sub_size);
-        let cape = items.iter().rev().find_map(|item| item.cape);
-        let hats = crate::model_cosmetics::items();
-        let mut x = view.x;
-        let ty = y + CELL_THUMB + 4.0;
-        for (n, label) in ["Capes", "Hats"].into_iter().enumerate() {
-            let live = Rect::new(x, y, CELL_W, height);
-            let thumb = Rect::new(
-                x + (CELL_W - CELL_THUMB * 0.8) / 2.0,
-                y,
-                CELL_THUMB * 0.8,
-                CELL_THUMB,
-            );
-            if n == 0 {
-                if let Some(cape) = cape {
-                    self.cape_thumb(ui, cape, thumb, view, 1.3, gui_scale, true);
-                }
-            } else if let Some(hat) = hats.first() {
-                let key = hat.item.clone();
-                let big = Rect::new(thumb.x - 8.0, thumb.y - 8.0, thumb.w + 16.0, thumb.h + 16.0);
-                self.hat_thumb(ui, &key, big, view, (2.2, false), gui_scale);
-            }
-            let hit = Hit::StoreTab(if n == 0 { 1 } else { 4 });
-            let color = if self.is_hovered(hit) {
-                self.palette.accent_text
-            } else {
-                rgb(TEXT)
-            };
-            let label_w = ui.text_width(label, name_size, Weight::SemiBold);
-            ui.text(
-                x + (CELL_W - label_w) / 2.0,
-                ty,
-                label,
-                name_size,
-                Weight::SemiBold,
-                color,
-            );
-            let count = if n == 0 { items.len() } else { hats.len() };
-            let sub = format!("{count} items");
-            let sub_w = ui.text_width(&sub, sub_size, Weight::Regular);
-            ui.text(
-                x + (CELL_W - sub_w) / 2.0,
-                ty + ui.line_height(name_size),
-                &sub,
-                sub_size,
-                Weight::Regular,
-                self.palette.muted,
-            );
-            self.push(live, hit);
-            x += CELL_W;
-        }
-        let dim = alpha(self.palette.muted, 0.45);
-        for (label, kind) in SOON {
-            category_icon(ui, kind, (x + CELL_W / 2.0, y + CELL_THUMB / 2.0), 9.0, dim);
-            let label_w = ui.text_width(label, name_size, Weight::SemiBold);
-            ui.text(
-                x + (CELL_W - label_w) / 2.0,
-                ty,
-                label,
-                name_size,
-                Weight::SemiBold,
-                dim,
-            );
-            let sub_w = ui.text_width("soon", sub_size, Weight::Regular);
-            ui.text(
-                x + (CELL_W - sub_w) / 2.0,
-                ty + ui.line_height(name_size),
-                "soon",
-                sub_size,
-                Weight::Regular,
-                alpha(self.palette.muted, 0.35),
-            );
-            x += CELL_W;
-        }
-        y + height
-    }
-
     fn offer_pill(&self, entry: &Entry) -> (Cow<'static, str>, Color, PillIcon) {
         let accent = self.palette.accent_text;
         if entry.equipped {
@@ -545,15 +492,15 @@ impl ModMenu {
         items: &[Item],
         gui_scale: f32,
     ) -> f32 {
-        let columns = if view.w >= TWO_COLUMNS_W { 2 } else { 1 };
+        let columns = (((view.w - 4.0 + ROW_GAP) / (TILE_W + ROW_GAP)).floor() as usize).max(1);
         let row_w = (view.w - 4.0 - (columns - 1) as f32 * ROW_GAP) / columns as f32;
         let total = entry_total(items);
         for n in 0..total {
             let row = Rect::new(
                 view.x + (n % columns) as f32 * (row_w + ROW_GAP),
-                y + (n / columns) as f32 * (ROW_HEIGHT + ROW_GAP),
+                y + (n / columns) as f32 * (TILE_H + ROW_GAP),
                 row_w,
-                ROW_HEIGHT,
+                TILE_H,
             );
             let cut = self.list_scroll.offset() < 0.5 && row.y + row.h > view.y + view.h;
             if cut || row.y + row.h < view.y || row.y > view.y + view.h {
@@ -582,7 +529,7 @@ impl ModMenu {
             };
             self.draw_cape_row(ui, row, view, &spec, gui_scale);
         }
-        y + total.div_ceil(columns) as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP
+        y + total.div_ceil(columns) as f32 * (TILE_H + ROW_GAP) - ROW_GAP
     }
 
     fn back_link(&mut self, ui: &mut Ui, x: f32, y: f32) {
@@ -655,9 +602,32 @@ impl ModMenu {
             bx += w + 4.0;
         }
 
-        let x = view.x + left_w + 18.0;
-        let w = (view.w - left_w - 18.0 - 4.0).max(60.0);
-        let mut y = top;
+        ui.rect(
+            model.x,
+            model.y,
+            model.w,
+            model.h + toolbar_h + 12.0,
+            self.palette.card,
+            TILE_RADIUS,
+        );
+        let card_x = view.x + left_w + 10.0;
+        let card = Rect::new(
+            card_x,
+            top,
+            view.x + view.w - 4.0 - card_x,
+            view.y + view.h - top,
+        );
+        ui.rect(
+            card.x,
+            card.y,
+            card.w,
+            card.h,
+            self.palette.card,
+            TILE_RADIUS,
+        );
+        let x = card.x + 9.0;
+        let w = (card.w - 18.0).max(60.0);
+        let mut y = top + 8.0;
         let owned = item.owned;
         if !owned {
             let strip = Rect::new(x, y, w, 13.0);
@@ -754,7 +724,7 @@ impl ModMenu {
         self.draw_pill(ui, pill_right, y + 5.5, &price_pill);
         y += 11.0 + 7.0;
 
-        let foot = view.y + view.h - STORE_BUTTON_H;
+        let foot = view.y + view.h - STORE_BUTTON_H - 8.0;
         let line = ui.line_height(5.0);
         let about = wrap(ui, &item.about, 5.0, w);
         for text in about.iter().take(4) {
@@ -884,7 +854,18 @@ impl ModMenu {
             self.palette.muted,
         );
         y += ui.line_height(5.4) + 10.0;
-        let text_w = (view.w - 20.0).max(60.0);
+        let text_w = (view.w - 40.0).max(60.0);
+        let card_h = EARN.len() as f32 * (ui.line_height(6.0) + ui.line_height(5.0) + 7.0) + 12.0;
+        ui.rect(
+            x - 6.0,
+            y - 6.0,
+            (view.w - 6.0).max(0.0),
+            card_h.min(view.y + view.h - y + 6.0),
+            self.palette.card,
+            TILE_RADIUS,
+        );
+        y += 2.0;
+        let x = x + 6.0;
         for (title, text) in EARN {
             if y + 2.0 * ui.line_height(5.0) > view.y + view.h {
                 break;

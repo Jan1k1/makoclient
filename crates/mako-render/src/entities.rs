@@ -43,8 +43,7 @@ pub const SHEET_HEIGHT: u32 = BANNER_TOP + BANNER_BAND_HEIGHT;
 const _: () = assert!(SHEET_HEIGHT <= 8192);
 pub const HD_CAPES: u16 = 3;
 const FLOATING_CAPE_STRIPS: usize = 8;
-const FLOATING_MODEL_SPAN: f32 = 1.6;
-const FLOATING_MODEL_RISE: f32 = 0.6;
+const FLOATING_MODEL_TILT: f32 = 24.0;
 const FLOATING_CAPE_HALF: f32 = 0.5;
 const FLOATING_CAPE_BACK: f32 = 0.125;
 
@@ -800,20 +799,20 @@ impl EntityMesh {
     }
 
     pub fn floating_model(&mut self, worn: &WornModel, anchor: (f32, f32), height: f32, yaw: f32) {
+        let (low, high) = worn.model.bounds();
+        let (low, high) = (low * PIXEL, high * PIXEL);
+        let size = high - low;
+        let span = size.x.max(size.y).max(size.z).max(0.05);
+        let centre = (low + high) * 0.5;
         let look = InventoryLook {
             body_yaw: yaw,
             head_yaw: 0.0,
             head_pitch: 0.0,
-            tilt: 0.0,
+            tilt: FLOATING_MODEL_TILT,
         };
-        let gui = inventory_matrix(
-            anchor.0,
-            anchor.1,
-            height * FLOATING_MODEL_SPAN / MODEL_SCALE,
-            look,
-        );
-        let centre = Mat4::from_translation(Vec3::new(0.0, MODEL_LIFT + FLOATING_MODEL_RISE, 0.0));
-        let matrix = gui * root_matrix(Vec3::ZERO, yaw, false) * centre;
+        let gui = inventory_matrix(anchor.0, anchor.1, height / span / MODEL_SCALE, look);
+        let shift = Mat4::from_translation(Vec3::new(-centre.x, MODEL_LIFT - centre.y, -centre.z));
+        let matrix = gui * root_matrix(Vec3::ZERO, yaw, false) * shift;
         self.cosmetic_model(&worn.model, worn.texture, matrix, inventory_light(), 0.0);
     }
 

@@ -13,6 +13,8 @@ use crate::mods::Mods;
 use crate::store::{CAPE_H, CAPE_W, Offer};
 use crate::widgets::Rect;
 
+use super::shop::corner_accents;
+
 pub(super) const TABS: [(&str, Glyph); 2] = [("Capes", Glyph::Locker), ("Hats", Glyph::Locker)];
 const TAB_ICONS: [usize; 2] = [0, 2];
 pub(super) const START_YAW: f32 = 155.0;
@@ -23,13 +25,14 @@ const SOON_TOP: [(&str, usize); 3] = [("Wings", 1), ("Emotes", 3), ("Badges", 4)
 const SOON_BOTTOM: &str = "Outfits";
 const CATEGORY_W: f32 = 88.0;
 const CATEGORY_H: f32 = 17.0;
-const LIST_MIN_W: f32 = 170.0;
-const LIST_MAX_W: f32 = 330.0;
-const LIST_SHARE: f32 = 0.46;
+const LIST_MIN_W: f32 = 184.0;
+const LIST_MAX_W: f32 = 380.0;
+const LIST_SHARE: f32 = 0.5;
 const COLUMN_GAP: f32 = 14.0;
-pub(super) const ROW_HEIGHT: f32 = 46.0;
-const ROW_GAP: f32 = 4.0;
-const TWO_COLUMNS_W: f32 = 270.0;
+pub(super) const TILE_H: f32 = 84.0;
+pub(super) const TILE_W: f32 = 80.0;
+pub(super) const TILE_RADIUS: f32 = 10.0;
+pub(super) const ROW_GAP: f32 = 6.0;
 pub(super) const COIN: u32 = 0xf5c542;
 pub(super) const COIN_RIM: u32 = 0xc98f12;
 const ENTER_CODE_W: f32 = 70.0;
@@ -452,20 +455,40 @@ impl ModMenu {
     ) {
         let muted = self.palette.muted;
         let accent = self.palette.accent;
-        if spec.selected || self.is_hovered(spec.hit) {
-            let tint = if spec.selected { 0.075 } else { 0.045 };
-            ui.rect(row.x, row.y, row.w, row.h, rgba(TEXT, tint), 5.0);
-        }
-        if spec.equipped {
-            ui.rect(row.x, row.y + 5.0, 1.8, row.h - 10.0, accent, 0.9);
+        let hot = self.is_hovered(spec.hit);
+        let fill = if hot || spec.selected {
+            self.palette.card_hover
+        } else {
+            self.palette.card
+        };
+        ui.rect(row.x, row.y, row.w, row.h, fill, TILE_RADIUS);
+        let well = Rect::new(row.x + 3.0, row.y + 3.0, row.w - 6.0, row.h * 0.6);
+        ui.rect(
+            well.x,
+            well.y,
+            well.w,
+            well.h,
+            alpha(accent, if hot { 0.14 } else { 0.08 }),
+            TILE_RADIUS - 2.0,
+        );
+        if hot || spec.selected {
+            corner_accents(ui, row, accent);
+        } else if spec.equipped {
+            ui.stroke(
+                row.x,
+                row.y,
+                row.w,
+                row.h,
+                alpha(accent, 0.45),
+                TILE_RADIUS,
+                0.7,
+            );
         }
         if self.is_focused(spec.hit) {
-            outline(ui, row, accent, 5.0);
+            outline(ui, row, accent, TILE_RADIUS);
         }
-        let thumb_h = row.h - 4.0;
-        let thumb = Rect::new(row.x + 8.0, row.y + 2.0, thumb_h * 0.78, thumb_h);
+        let thumb = Rect::new(well.x + 4.0, well.y + 3.0, well.w - 8.0, well.h - 6.0);
         if let Some(hat) = &spec.hat {
-            let hot = self.is_hovered(spec.hit);
             self.hat_thumb(ui, hat, thumb, view, (spec.phase, hot), gui_scale);
         } else {
             self.cape_thumb(
@@ -479,32 +502,31 @@ impl ModMenu {
             );
         }
         if !spec.open {
-            lock_icon(ui, (thumb.x + thumb.w - 1.0, thumb.y + 3.0), 2.0, muted);
+            lock_icon(ui, (well.x + well.w - 5.0, well.y + 6.0), 2.2, muted);
         }
 
-        let (name_size, state_size) = (6.0, 4.8);
-        let text_x = thumb.x + thumb.w + 9.0;
-        let mut right = row.x + row.w - 7.0;
-        if let Some(pill) = &spec.pill {
-            let cy = row.y + row.h / 2.0;
-            right -= self.draw_pill(ui, right, cy, pill) + 6.0;
-        }
-        let text_w = (right - text_x).max(0.0);
-        let block = ui.line_height(name_size) + ui.line_height(state_size) + 1.0;
-        let mut y = row.y + (row.h - block) / 2.0;
+        let (name_size, state_size) = (5.8, 4.6);
+        let text_x = row.x + 6.0;
+        let text_w = (row.w - 12.0).max(0.0);
+        let mut y = well.y + well.h + 4.0;
         let name = fit(ui, spec.name, name_size, Weight::SemiBold, text_w);
         let name_color = if spec.open { rgb(TEXT) } else { muted };
         ui.text(text_x, y, &name, name_size, Weight::SemiBold, name_color);
-        y += ui.line_height(name_size) + 1.0;
-        let status = fit(ui, spec.status, state_size, Weight::Regular, text_w);
-        ui.text(
-            text_x,
-            y,
-            &status,
-            state_size,
-            Weight::Regular,
-            spec.status_color,
-        );
+        y += ui.line_height(name_size) + 2.0;
+        if let Some(pill) = &spec.pill {
+            let width = pill_width(ui, pill);
+            self.draw_pill(ui, text_x + width, y + 5.5, pill);
+        } else {
+            let status = fit(ui, spec.status, state_size, Weight::Regular, text_w);
+            ui.text(
+                text_x,
+                y,
+                &status,
+                state_size,
+                Weight::Regular,
+                spec.status_color,
+            );
+        }
         self.push(row, spec.hit);
     }
 
@@ -617,10 +639,10 @@ impl ModMenu {
         } else {
             hats.len() + 1
         };
-        let columns = if list.w >= TWO_COLUMNS_W { 2 } else { 1 };
+        let columns = (((list.w - 4.0 + ROW_GAP) / (TILE_W + ROW_GAP)).floor() as usize).max(1);
         let row_w = (list.w - 4.0 - (columns - 1) as f32 * ROW_GAP) / columns as f32;
         let lines = total.div_ceil(columns);
-        let content = (lines as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP).max(0.0);
+        let content = (lines as f32 * (TILE_H + ROW_GAP) - ROW_GAP).max(0.0);
         self.list_scroll.set_max(content - list.h);
         let offset = self.list_scroll.offset();
         let equipped = cosmetics::effective();
@@ -628,9 +650,9 @@ impl ModMenu {
         for n in 0..total {
             let row = Rect::new(
                 list.x + (n % columns) as f32 * (row_w + ROW_GAP),
-                list.y + (n / columns) as f32 * (ROW_HEIGHT + ROW_GAP) - offset,
+                list.y + (n / columns) as f32 * (TILE_H + ROW_GAP) - offset,
                 row_w,
-                ROW_HEIGHT,
+                TILE_H,
             );
             if row.y + row.h < list.y || row.y > list.y + list.h {
                 continue;
