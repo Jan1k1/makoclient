@@ -23,6 +23,8 @@ mod chat_view;
 mod chunk_borders;
 mod chunk_ram;
 mod clipboard;
+mod coin_pill;
+mod coins;
 mod commands;
 mod containers;
 mod cosmetics;

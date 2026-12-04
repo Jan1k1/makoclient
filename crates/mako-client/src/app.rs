@@ -8434,6 +8434,7 @@ impl App {
         let Some(gfx) = &mut self.gfx else { return };
         let own_uuid = self.net.as_ref().and_then(NetSession::uuid);
         let allowed = self.mods.cosmetics_allowed();
+        self.cosmetics_sync.play(Instant::now(), self.in_game);
         self.cosmetics_sync.tick(
             Instant::now(),
             crate::cosmetics::current(),
@@ -8732,6 +8733,7 @@ impl ApplicationHandler for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
         self.close_world_save();
         self.wait_for_saves();
+        self.cosmetics_sync.finish();
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {

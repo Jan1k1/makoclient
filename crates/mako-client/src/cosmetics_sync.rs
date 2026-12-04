@@ -5,9 +5,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mako_auth::{
-    Auth, AuthError, Endpoints, GameSession, MAX_LOOKUP, PlayerCosmetics, Redeem, Secret,
+    Auth, AuthError, Daily, Endpoints, GameSession, MAX_LOOKUP, MAX_PLAY_REPORT, PlayerCosmetics,
+    Purchase, Redeem, Secret,
 };
 
+use crate::coins::{self, Buy};
 use crate::cosmetics::{CapeChoice, Claim, Owned, item_label, unlocked_in};
 
 const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
@@ -19,6 +21,12 @@ const MAX_KNOWN: usize = 4096;
 const NO_SESSION: &str = "Sign in with your Minecraft account to claim a code.";
 const NO_SERVER: &str = "The Mako server did not answer. Try again later.";
 const OWNED_EVERY: Duration = Duration::from_secs(5 * 60);
+const DAILY_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const PLAY_REPORT_EVERY: Duration = Duration::from_secs(10 * 60);
+const PLAY_STEP_MAX: Duration = Duration::from_secs(2);
+const FLUSH_WAIT: Duration = Duration::from_secs(3);
+const NO_BUY: &str = "The Mako server did not answer. You were not charged.";
+const NO_BUY_SESSION: &str = "Sign in with your Minecraft account to use the Store.";
 
 static BADGE_GENERATIONS: AtomicU64 = AtomicU64::new(0);
 
@@ -31,12 +39,18 @@ enum Job {
     Lookup(Vec<u128>),
     Refresh,
     Redeem(String),
+    Daily,
+    Playtime(u32),
+    Buy(String),
+    Flush,
 }
 
 enum Answer {
     Capes(Found),
     Owned(Owned),
     Claim(Claim),
+    Bought,
+    Flushed,
 }
 
 impl From<Found> for Answer {
@@ -66,6 +80,9 @@ pub struct CosmeticsSync {
     next_refresh: Option<Instant>,
     owned: Option<Owned>,
     badge_generation: u64,
+    next_daily: Option<Instant>,
+    play_last: Option<Instant>,
+    played: Duration,
 }
 
 impl CosmeticsSync {
@@ -80,6 +97,56 @@ impl CosmeticsSync {
             next_refresh: None,
             owned: None,
             badge_generation: next_badge_generation(),
+            next_daily: None,
+            play_last: None,
+            played: Duration::ZERO,
+        }
+    }
+
+    pub fn play(&mut self, now: Instant, playing: bool) {
+        let Some(jobs) = self.jobs.clone() else {
+            return;
+        };
+        let last = self.play_last.replace(now).unwrap_or(now);
+        if !playing {
+            return;
+        }
+        self.played += now.saturating_duration_since(last).min(PLAY_STEP_MAX);
+        if self.played >= PLAY_REPORT_EVERY {
+            let minutes = self.take_minutes();
+            if minutes > 0 {
+                let _ = jobs.send(Job::Playtime(minutes));
+            }
+        }
+    }
+
+    fn take_minutes(&mut self) -> u32 {
+        let minutes = (self.played.as_secs() / 60).min(u64::from(MAX_PLAY_REPORT)) as u32;
+        self.played = self
+            .played
+            .saturating_sub(Duration::from_secs(u64::from(minutes) * 60));
+        if self.played >= PLAY_REPORT_EVERY {
+            self.played = Duration::ZERO;
+        }
+        minutes
+    }
+
+    pub fn finish(&mut self) {
+        let Some(jobs) = self.jobs.take() else { return };
+        let minutes = self.take_minutes();
+        if minutes > 0 {
+            let _ = jobs.send(Job::Playtime(minutes));
+        }
+        if jobs.send(Job::Flush).is_err() {
+            return;
+        }
+        let Some(found) = &self.found else { return };
+        let deadline = Instant::now() + FLUSH_WAIT;
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match found.recv_timeout(left) {
+                Ok(Answer::Flushed) | Err(_) => return,
+                Ok(_) => {}
+            }
         }
     }
 
@@ -100,6 +167,7 @@ impl CosmeticsSync {
     }
 
     pub fn start(endpoints: Endpoints, session: Option<GameSession>) -> Self {
+        coins::reset();
         let Some(session) = session else {
             return Self::disabled();
         };
@@ -136,6 +204,9 @@ impl CosmeticsSync {
             if crate::cosmetics::take_claim().is_some() {
                 crate::cosmetics::set_claim(Claim::Failed(NO_SESSION));
             }
+            if coins::take_buy().is_some() {
+                coins::set_buy(Buy::Failed(NO_BUY_SESSION));
+            }
             return;
         };
         self.receive(now);
@@ -143,6 +214,14 @@ impl CosmeticsSync {
             && jobs.send(Job::Redeem(code)).is_err()
         {
             crate::cosmetics::set_claim(Claim::Failed(NO_SERVER));
+        }
+        if let Some(item) = coins::take_buy()
+            && jobs.send(Job::Buy(item)).is_err()
+        {
+            coins::set_buy(Buy::Failed(NO_BUY));
+        }
+        if self.next_daily.is_none_or(|at| now >= at) && jobs.send(Job::Daily).is_ok() {
+            self.next_daily = Some(now + DAILY_EVERY);
         }
         if self.next_refresh.is_none_or(|at| now >= at) && jobs.send(Job::Refresh).is_ok() {
             self.next_refresh = Some(now + OWNED_EVERY);
@@ -210,6 +289,8 @@ impl CosmeticsSync {
                     }
                     self.owned = Some(owned);
                 }
+                Ok(Answer::Bought) => self.next_refresh = Some(now),
+                Ok(Answer::Flushed) => {}
                 Ok(Answer::Claim(claim)) => {
                     if matches!(claim, Claim::Done(_)) {
                         self.next_refresh = Some(now);
@@ -307,6 +388,7 @@ fn worker(
                     Ok(me) => {
                         let items = me.entitlements.iter().chain(&me.cosmetics);
                         let owned = Owned::from_items(items.map(String::as_str));
+                        coins::set_balance(me.coins);
                         if outbox.send(Answer::Owned(owned)).is_err() {
                             return;
                         }
@@ -318,7 +400,64 @@ fn worker(
                 let answer = signed_in(&auth, &session, &mut token, |secret| {
                     auth.backend_redeem(secret, &code)
                 });
+                if let Ok(Redeem::GrantedCoins {
+                    coins: earned,
+                    balance,
+                    ..
+                }) = &answer
+                {
+                    coins::set_balance(*balance);
+                    coins::push_toast(coins::code_toast(*earned));
+                }
                 if outbox.send(Answer::Claim(claim_text(answer))).is_err() {
+                    return;
+                }
+            }
+            Job::Daily => {
+                match signed_in(&auth, &session, &mut token, |secret| {
+                    auth.backend_daily(secret)
+                }) {
+                    Ok(Daily::Claimed {
+                        coins: earned,
+                        streak,
+                        balance,
+                    }) => {
+                        coins::set_balance(balance);
+                        coins::push_toast(coins::daily_toast(earned, streak));
+                    }
+                    Ok(Daily::Already { balance, .. }) => coins::set_balance(balance),
+                    Err(error) => log::info!("cannot claim the daily reward: {error}"),
+                }
+                refresh_status(&auth, &session, &mut token);
+            }
+            Job::Playtime(minutes) => {
+                match signed_in(&auth, &session, &mut token, |secret| {
+                    auth.backend_playtime(secret, minutes)
+                }) {
+                    Ok(played) => {
+                        coins::set_balance(played.balance);
+                        if played.coins > 0 {
+                            coins::push_toast(coins::play_toast(played.coins));
+                        }
+                    }
+                    Err(error) => log::info!("cannot report play time: {error}"),
+                }
+            }
+            Job::Buy(item) => {
+                let answer = signed_in(&auth, &session, &mut token, |secret| {
+                    auth.backend_buy(secret, &item)
+                });
+                let bought = matches!(answer, Ok(Purchase::Bought { .. }));
+                coins::set_buy(buy_result(answer, item));
+                if bought {
+                    refresh_status(&auth, &session, &mut token);
+                    if outbox.send(Answer::Bought).is_err() {
+                        return;
+                    }
+                }
+            }
+            Job::Flush => {
+                if outbox.send(Answer::Flushed).is_err() {
                     return;
                 }
             }
@@ -332,6 +471,25 @@ fn worker(
     }
 }
 
+fn refresh_status(auth: &Auth, session: &GameSession, token: &mut Option<(Secret, Instant)>) {
+    match signed_in(auth, session, token, |secret| auth.backend_coins(secret)) {
+        Ok(status) => coins::set_status(status),
+        Err(error) => log::info!("cannot read the coin status: {error}"),
+    }
+}
+
+fn buy_result(answer: Result<Purchase, AuthError>, item: String) -> Buy {
+    match answer {
+        Ok(Purchase::Bought { balance }) => Buy::Done { item, balance },
+        Ok(Purchase::NotEnough { price, balance }) => Buy::NotEnough { price, balance },
+        Ok(Purchase::Owned) => Buy::Owned,
+        Ok(Purchase::NotForSale) => Buy::NotForSale,
+        Err(AuthError::RateLimited) => Buy::Failed("Too many tries. Wait a minute."),
+        Err(AuthError::InvalidSession) => Buy::Failed("Restart the game and try again."),
+        Err(_) => Buy::Failed(NO_BUY),
+    }
+}
+
 fn claim_text(answer: Result<Redeem, AuthError>) -> Claim {
     match answer {
         Ok(Redeem::Granted(items)) => {
@@ -340,6 +498,14 @@ fn claim_text(answer: Result<Redeem, AuthError>) -> Claim {
                 Claim::Done("Code claimed.".into())
             } else {
                 Claim::Done(format!("Claimed: {}.", names.join(", ")))
+            }
+        }
+        Ok(Redeem::GrantedCoins { items, coins, .. }) => {
+            let names: Vec<&str> = items.iter().filter_map(|item| item_label(item)).collect();
+            if names.is_empty() {
+                Claim::Done(format!("Claimed {coins} coins."))
+            } else {
+                Claim::Done(format!("Claimed {coins} coins and {}.", names.join(", ")))
             }
         }
         Ok(Redeem::Invalid) => Claim::Failed("This code is not valid."),
@@ -403,6 +569,7 @@ mod tests {
             jobs: Some(jobs),
             found: Some(found),
             owned: Some(Owned::from_items(["mako_beta"])),
+            next_daily: Some(Instant::now() + Duration::from_secs(24 * 60 * 60)),
             ..CosmeticsSync::disabled()
         };
         (sync, inbox, outbox)
@@ -413,7 +580,7 @@ mod tests {
             .try_iter()
             .filter_map(|job| match job {
                 Job::Lookup(uuids) => Some(uuids),
-                Job::Equip(_) | Job::Refresh | Job::Redeem(_) => None,
+                _ => None,
             })
             .collect()
     }
@@ -464,7 +631,7 @@ mod tests {
             .try_iter()
             .filter_map(|job| match job {
                 Job::Equip(cape) => Some(cape),
-                Job::Lookup(_) | Job::Refresh | Job::Redeem(_) => None,
+                _ => None,
             })
             .collect();
         assert_eq!(equips, [CapeChoice::None]);
@@ -481,7 +648,7 @@ mod tests {
             .try_iter()
             .filter_map(|job| match job {
                 Job::Equip(cape) => Some(cape),
-                Job::Lookup(_) | Job::Refresh | Job::Redeem(_) => None,
+                _ => None,
             })
             .collect();
         assert_eq!(equips, [CapeChoice::MakoBeta, CapeChoice::None]);
@@ -658,5 +825,159 @@ mod tests {
         let mut players: Vec<u128> = sync.mako_players(Some(7)).collect();
         players.sort_unstable();
         assert_eq!(players, [1, 7]);
+    }
+
+    fn playtimes(inbox: &Receiver<Job>) -> Vec<u32> {
+        inbox
+            .try_iter()
+            .filter_map(|job| match job {
+                Job::Playtime(minutes) => Some(minutes),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_daily_claim_is_sent_at_start_and_then_every_six_hours() {
+        let (mut sync, inbox, _outbox) = sync();
+        sync.next_daily = None;
+        let now = Instant::now();
+        sync.tick(now, CapeChoice::None, None, std::iter::empty());
+        sync.tick(now, CapeChoice::None, None, std::iter::empty());
+        let daily = |inbox: &Receiver<Job>| {
+            inbox
+                .try_iter()
+                .filter(|job| matches!(job, Job::Daily))
+                .count()
+        };
+        assert_eq!(daily(&inbox), 1);
+        sync.tick(
+            now + DAILY_EVERY,
+            CapeChoice::None,
+            None,
+            std::iter::empty(),
+        );
+        assert_eq!(daily(&inbox), 1);
+    }
+
+    #[test]
+    fn play_time_is_reported_every_ten_minutes_of_real_play() {
+        let (mut sync, inbox, _outbox) = sync();
+        let start = Instant::now();
+        sync.play(start, true);
+        let mut now = start;
+        for _ in 0..(10 * 60 / 2 - 1) {
+            now += PLAY_STEP_MAX;
+            sync.play(now, true);
+        }
+        assert!(playtimes(&inbox).is_empty());
+        now += PLAY_STEP_MAX;
+        sync.play(now, true);
+        assert_eq!(playtimes(&inbox), [10]);
+        now += PLAY_STEP_MAX;
+        sync.play(now, true);
+        assert!(playtimes(&inbox).is_empty());
+    }
+
+    #[test]
+    fn menus_and_long_stalls_do_not_count_as_play() {
+        let (mut sync, inbox, _outbox) = sync();
+        let start = Instant::now();
+        sync.play(start, false);
+        sync.play(start + Duration::from_secs(3600), false);
+        assert_eq!(sync.played, Duration::ZERO);
+        sync.play(start + Duration::from_secs(7200), true);
+        assert_eq!(sync.played, PLAY_STEP_MAX);
+        sync.play(start + Duration::from_secs(10_000), true);
+        assert_eq!(sync.played, PLAY_STEP_MAX * 2);
+        assert!(playtimes(&inbox).is_empty());
+    }
+
+    #[test]
+    fn quitting_sends_the_rest_and_waits_for_the_worker() {
+        let (mut sync, inbox, outbox) = sync();
+        sync.played = Duration::from_secs(4 * 60 + 30);
+        let reply = std::thread::spawn(move || {
+            let mut sent = Vec::new();
+            while let Ok(job) = inbox.recv() {
+                match job {
+                    Job::Playtime(minutes) => sent.push(minutes),
+                    Job::Flush => {
+                        outbox.send(Answer::Flushed).unwrap();
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            sent
+        });
+        sync.finish();
+        assert_eq!(reply.join().unwrap(), [4]);
+        assert!(sync.jobs.is_none());
+    }
+
+    #[test]
+    fn quitting_without_a_worker_does_not_wait() {
+        let mut sync = CosmeticsSync::disabled();
+        sync.played = Duration::from_secs(600);
+        let begun = Instant::now();
+        sync.finish();
+        assert!(begun.elapsed() < FLUSH_WAIT);
+    }
+
+    #[test]
+    fn buy_answers_are_clear() {
+        assert_eq!(
+            buy_result(Ok(Purchase::Bought { balance: 5 }), "x".into()),
+            Buy::Done {
+                item: "x".into(),
+                balance: 5
+            }
+        );
+        assert_eq!(
+            buy_result(
+                Ok(Purchase::NotEnough {
+                    price: 9,
+                    balance: 2
+                }),
+                "x".into()
+            ),
+            Buy::NotEnough {
+                price: 9,
+                balance: 2
+            }
+        );
+        assert_eq!(buy_result(Ok(Purchase::Owned), "x".into()), Buy::Owned);
+        assert_eq!(
+            buy_result(Ok(Purchase::NotForSale), "x".into()),
+            Buy::NotForSale
+        );
+        for error in [
+            AuthError::RateLimited,
+            AuthError::InvalidSession,
+            AuthError::Offline,
+        ] {
+            assert!(matches!(buy_result(Err(error), "x".into()), Buy::Failed(_)));
+        }
+    }
+
+    #[test]
+    fn a_code_with_coins_says_so() {
+        assert_eq!(
+            claim_text(Ok(Redeem::GrantedCoins {
+                items: Vec::new(),
+                coins: 100,
+                balance: 130
+            })),
+            Claim::Done("Claimed 100 coins.".into())
+        );
+        assert_eq!(
+            claim_text(Ok(Redeem::GrantedCoins {
+                items: vec!["mako_beta".into()],
+                coins: 20,
+                balance: 20
+            })),
+            Claim::Done("Claimed 20 coins and Mako Beta.".into())
+        );
     }
 }
