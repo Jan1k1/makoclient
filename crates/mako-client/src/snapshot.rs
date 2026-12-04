@@ -933,7 +933,7 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         | "inventory-hud-editor"
         | "hud-editor-sakura"
         | "hub-sakura" => Some(ModPage::HudEditor),
-        "store" => Some(ModPage::Store),
+        "store" | "store-coins" | "store-explore" => Some(ModPage::Store),
         "store-owned" | "store-side" => {
             use crate::cosmetics::{CapeChoice, Claim, Owned, set, set_claim, set_owned};
             set_owned(Owned::from_items(["beta", "mako_beta"]));
@@ -3752,7 +3752,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 }
             }
             Some("mods-profiles") => menu.show_profile_code_copied(mods),
-            Some("store-side") => menu.pick_store_item(0),
+            Some("store-side") => menu.open_store_view(crate::mod_menu::StoreView::Detail(0)),
+            Some("store-coins") => menu.open_store_view(crate::mod_menu::StoreView::Coins),
+            Some("store-explore") => menu.open_store_view(crate::mod_menu::StoreView::Explore),
             _ => {}
         }
         if let Some((x, y)) = scene.cursor {

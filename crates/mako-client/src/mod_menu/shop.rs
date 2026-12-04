@@ -1,21 +1,65 @@
+use std::borrow::Cow;
+use std::sync::Arc;
+
 use mako_render::{Color, Ui, Weight, rgb};
 
-use super::locker::CapeRow;
-use super::{GAP, Hit, ModMenu, STORE_CLAIM_H, STORE_CLAIM_W, STORE_SIDE_W, TEXT, alpha, fit};
+use super::locker::{COIN, COIN_RIM, CapeRow, Pill, PillIcon, ROW_HEIGHT, category_icon};
+use super::{
+    Hit, ModMenu, STORE_BUTTON_H, STORE_CLAIM_H, STORE_CLAIM_W, StoreView, TEXT, alpha, fit, wrap,
+};
 use crate::cosmetics::CapeChoice;
+use crate::mod_preview::LockerPreview;
 use crate::store::{Item, Offer};
 use crate::widgets::Rect;
 
 const BAR_H: f32 = 14.0;
-const ROW_HEIGHT: f32 = 30.0;
-const HERO_MIN_H: f32 = 48.0;
-const HERO_MAX_H: f32 = 90.0;
-const HERO_SHARE: f32 = 0.27;
-const COIN: u32 = 0xf5c542;
-const COIN_RIM: u32 = 0xc98f12;
+const ROW_GAP: f32 = 4.0;
+const TWO_COLUMNS_W: f32 = 270.0;
+const HERO_MIN_H: f32 = 80.0;
+const HERO_MAX_H: f32 = 120.0;
 const CORNER: f32 = 11.0;
+const CORNER_INSET: f32 = 3.0;
+const CELL_W: f32 = 58.0;
+const CELL_THUMB: f32 = 40.0;
+const TABS: [&str; 4] = ["Home", "Explore", "Collections", "Creators"];
+const SOON: [(&str, usize); 6] = [
+    ("Wings", 1),
+    ("Hats", 2),
+    ("Bodywear", 5),
+    ("Pets", 4),
+    ("Emotes", 3),
+    ("Auras", 4),
+];
+const EARN: [(&str, &str); 5] = [
+    (
+        "Daily reward",
+        "Open Mako every day. Your streak grows, and so does the reward.",
+    ),
+    (
+        "Playing time",
+        "Earn coins while you play. A daily cap keeps it fair for everyone.",
+    ),
+    (
+        "Bug reports",
+        "Report a bug on GitHub or Discord and we send you coins.",
+    ),
+    (
+        "Creator codes",
+        "Use the code of a creator you like to get coins and support them.",
+    ),
+    (
+        "Events",
+        "Join Mako events for bonus coins and limited capes.",
+    ),
+];
 
 pub(super) fn corner_accents(ui: &mut Ui, rect: Rect, color: Color) {
+    let rect = Rect::new(
+        rect.x + CORNER_INSET,
+        rect.y + CORNER_INSET,
+        rect.w - 2.0 * CORNER_INSET,
+        rect.h - 2.0 * CORNER_INSET,
+    );
     for (width, glow) in [(2.6, 0.16), (0.8, 0.9)] {
         let c = alpha(color, glow);
         ui.rect(rect.x, rect.y, CORNER, width, c, 0.0);
@@ -39,218 +83,676 @@ pub(super) fn corner_accents(ui: &mut Ui, rect: Rect, color: Color) {
     }
 }
 
+fn coin(ui: &mut Ui, (cx, cy): (f32, f32), d: f32) {
+    ui.rect(cx - d / 2.0, cy - d / 2.0, d, d, rgb(COIN), d / 2.0);
+    let inner = d * 0.5;
+    ui.rect(
+        cx - inner / 2.0,
+        cy - inner / 2.0,
+        inner,
+        inner,
+        rgb(COIN_RIM),
+        inner / 2.0,
+    );
+}
+
 impl ModMenu {
     pub(super) fn draw_store(&mut self, ui: &mut Ui, body: Rect, gui_scale: f32) {
         let items = crate::store::items();
         self.draw_store_bar(ui, Rect::new(body.x, body.y, body.w, BAR_H));
-        let mut y = body.y + BAR_H + 7.0;
-        let hero_h = (body.h * HERO_SHARE).clamp(HERO_MIN_H, HERO_MAX_H);
-        self.draw_store_hero(ui, Rect::new(body.x, y, body.w, hero_h), &items, gui_scale);
-        y += hero_h + 9.0;
-
-        ui.text(
-            body.x + 1.0,
-            y,
-            "Redeem a code",
-            5.8,
-            Weight::SemiBold,
-            rgb(TEXT),
+        let view = Rect::new(
+            body.x,
+            body.y + BAR_H + 7.0,
+            body.w,
+            (body.h - BAR_H - 7.0).max(0.0),
         );
-        y += ui.line_height(5.8) + 2.0;
-        let claim = Rect::new(body.x, y, body.w.min(STORE_CLAIM_W), STORE_CLAIM_H);
-        y = self.draw_claim(ui, claim) + 5.0;
-
-        ui.text(body.x + 1.0, y, "Capes", 5.8, Weight::SemiBold, rgb(TEXT));
-        y += ui.line_height(5.8) + 3.0;
-
-        let picked = self.store_pick.filter(|&i| i < items.len());
-        let list_w = if picked.is_some() {
-            (body.w - STORE_SIDE_W - GAP).max(100.0)
-        } else {
-            body.w
-        };
-        let list = Rect::new(body.x, y, list_w, (body.y + body.h - y).max(0.0));
-        let content = (items.len() as f32 * ROW_HEIGHT - 2.0).max(0.0);
-        self.list_scroll.set_max(content - list.h);
-        let offset = self.list_scroll.offset();
-        self.set_clip(ui, Some(list));
-        for (n, item) in items.iter().enumerate() {
-            let row = Rect::new(
-                list.x,
-                list.y + n as f32 * ROW_HEIGHT - offset,
-                list.w - 4.0,
-                ROW_HEIGHT - 2.0,
-            );
-            if row.y + row.h < list.y || row.y > list.y + list.h {
-                continue;
+        match self.store_view {
+            StoreView::Home => self.draw_store_home(ui, view, &items, gui_scale),
+            StoreView::Explore => self.draw_store_explore(ui, view, &items, gui_scale),
+            StoreView::Collections => self.draw_store_empty(
+                ui,
+                view,
+                "No collections yet",
+                "Themed sets of capes will show up here.",
+            ),
+            StoreView::Creators => self.draw_store_empty(
+                ui,
+                view,
+                "No creators yet",
+                "Creators who make capes for Mako will show up here.",
+            ),
+            StoreView::Detail(index) => {
+                self.draw_store_detail(ui, view, &items, index, gui_scale);
             }
-            self.draw_store_row(ui, row, list, n, item, picked == Some(n), gui_scale);
-        }
-        self.set_clip(ui, None);
-        self.scrollbar(
-            ui,
-            Rect::new(list.x + list.w - 2.5, list.y, 2.5, list.h),
-            self.list_scroll,
-            content,
-        );
-        if let Some(index) = picked {
-            let side = Rect::new(
-                body.x + body.w - STORE_SIDE_W,
-                y,
-                STORE_SIDE_W,
-                (body.y + body.h - y).max(ROW_HEIGHT * 3.0),
-            );
-            self.draw_store_side(ui, side, index);
+            StoreView::Coins => self.draw_store_coins(ui, view),
         }
         ui.split_for_models();
     }
 
-    fn draw_store_bar(&self, ui: &mut Ui, bar: Rect) {
+    fn draw_store_bar(&mut self, ui: &mut Ui, bar: Rect) {
         let size = 5.8;
         let ty = bar.y + (bar.h - ui.line_height(size)) / 2.0;
         let mut x = bar.x + 1.0;
-        for (i, label) in ["Home", "Explore", "Collections", "Creators"]
-            .into_iter()
-            .enumerate()
-        {
+        let active = match self.store_view {
+            StoreView::Home => Some(0),
+            StoreView::Explore => Some(1),
+            StoreView::Collections => Some(2),
+            StoreView::Creators => Some(3),
+            _ => None,
+        };
+        for (i, label) in TABS.into_iter().enumerate() {
+            let hit = Hit::StoreTab(i);
             let w = ui.text_width(label, size, Weight::SemiBold);
-            let color = if i == 0 {
+            let rect = Rect::new(x - 3.0, bar.y, w + 6.0, bar.h);
+            let on = active == Some(i);
+            let color = if on || self.is_hovered(hit) {
                 rgb(TEXT)
             } else {
-                alpha(self.palette.muted, 0.5)
+                self.palette.muted
             };
             ui.text(x, ty, label, size, Weight::SemiBold, color);
-            if i == 0 {
+            if on {
                 ui.rect(x, bar.y + bar.h - 1.0, w, 1.0, self.palette.accent, 0.5);
             }
+            if self.is_focused(hit) {
+                super::outline(ui, rect, self.palette.accent, 3.0);
+            }
+            self.push(rect, hit);
             x += w + 14.0;
         }
         let balance = "0";
         let text_w = ui.text_width(balance, size, Weight::SemiBold);
-        let coin = 8.0;
-        let pill_w = coin + text_w + 15.0;
+        let d = 8.0;
+        let pill_w = d + text_w + 15.0;
         let pill = Rect::new(bar.x + bar.w - pill_w, bar.y, pill_w, bar.h);
-        ui.rect(
-            pill.x,
-            pill.y,
-            pill.w,
-            pill.h,
-            self.palette.control,
-            pill.h / 2.0,
-        );
-        let cy = pill.y + pill.h / 2.0;
-        ui.rect(
-            pill.x + 5.0,
-            cy - coin / 2.0,
-            coin,
-            coin,
-            rgb(COIN),
-            coin / 2.0,
-        );
-        let inner = coin * 0.5;
-        ui.rect(
-            pill.x + 5.0 + (coin - inner) / 2.0,
-            cy - inner / 2.0,
-            inner,
-            inner,
-            rgb(COIN_RIM),
-            inner / 2.0,
-        );
+        let hit = Hit::StoreCoins;
+        let fill = if self.is_hovered(hit) {
+            self.palette.control_hover
+        } else {
+            self.palette.control
+        };
+        ui.rect(pill.x, pill.y, pill.w, pill.h, fill, pill.h / 2.0);
+        coin(ui, (pill.x + 5.0 + d / 2.0, pill.y + pill.h / 2.0), d);
         ui.text(
-            pill.x + 5.0 + coin + 3.0,
+            pill.x + 8.0 + d,
             pill.y + (pill.h - ui.line_height(size)) / 2.0,
             balance,
             size,
             Weight::SemiBold,
             rgb(TEXT),
         );
+        if self.is_focused(hit) {
+            super::outline(ui, pill, self.palette.accent, pill.h / 2.0);
+        }
+        self.push(pill, hit);
     }
 
-    fn draw_store_hero(&mut self, ui: &mut Ui, hero: Rect, items: &[Item], gui_scale: f32) {
+    fn section_label(&self, ui: &mut Ui, x: f32, y: f32, text: &str) -> f32 {
+        ui.text(x + 1.0, y, text, 5.8, Weight::SemiBold, rgb(TEXT));
+        y + ui.line_height(5.8) + 4.0
+    }
+
+    fn finish_scroll(&mut self, ui: &mut Ui, view: Rect, end: f32, offset: f32) {
+        self.set_clip(ui, None);
+        let content = end + offset - view.y;
+        self.list_scroll.set_max(content - view.h);
+        self.scrollbar(
+            ui,
+            Rect::new(view.x + view.w - 2.5, view.y, 2.5, view.h),
+            self.list_scroll,
+            content,
+        );
+    }
+
+    fn draw_store_home(&mut self, ui: &mut Ui, view: Rect, items: &[Item], gui_scale: f32) {
+        let offset = self.list_scroll.offset();
+        let top = view.y - offset;
+        self.set_clip(ui, Some(view));
+        let hero_h = (view.h * 0.5).clamp(HERO_MIN_H, HERO_MAX_H);
+        let hero = Rect::new(view.x, top, view.w - 4.0, hero_h);
+        self.draw_store_hero(ui, hero, view, items, gui_scale);
+        let mut y = top + hero_h + 12.0;
+        y = self.section_label(ui, view.x, y, "Categories");
+        y = self.draw_store_categories(ui, view, y, items, gui_scale) + 12.0;
+        y = self.section_label(ui, view.x, y, "Redeem a code");
+        let claim = Rect::new(view.x, y, (view.w - 4.0).min(STORE_CLAIM_W), STORE_CLAIM_H);
+        let message_h = ui.line_height(5.0) + 2.0;
+        if claim.y >= view.y && claim.y + claim.h + message_h <= view.y + view.h {
+            y = self.draw_claim(ui, claim);
+            self.set_clip(ui, Some(view));
+        } else {
+            y = claim.y + claim.h + message_h;
+        }
+        y += 12.0;
+        y = self.section_label(ui, view.x, y, "All capes");
+        y = self.draw_store_rows(ui, view, y, items, gui_scale);
+        self.finish_scroll(ui, view, y, offset);
+    }
+
+    fn draw_store_explore(&mut self, ui: &mut Ui, view: Rect, items: &[Item], gui_scale: f32) {
+        let offset = self.list_scroll.offset();
+        let top = view.y - offset;
+        self.set_clip(ui, Some(view));
+        let size = 5.8;
+        let mut x = view.x + 1.0;
+        ui.text(x, top, "Capes", size, Weight::SemiBold, rgb(TEXT));
+        let w = ui.text_width("Capes", size, Weight::SemiBold);
+        ui.rect(
+            x,
+            top + ui.line_height(size),
+            w,
+            1.0,
+            self.palette.accent,
+            0.5,
+        );
+        x += w + 14.0;
+        for (label, _) in SOON {
+            ui.text(
+                x,
+                top,
+                label,
+                size,
+                Weight::SemiBold,
+                alpha(self.palette.muted, 0.4),
+            );
+            x += ui.text_width(label, size, Weight::SemiBold) + 14.0;
+        }
+        let y = top + ui.line_height(size) + 9.0;
+        let end = self.draw_store_rows(ui, view, y, items, gui_scale);
+        self.finish_scroll(ui, view, end, offset);
+    }
+
+    fn draw_store_empty(&self, ui: &mut Ui, view: Rect, title: &str, text: &str) {
+        let cx = view.x + view.w / 2.0;
+        let mut y = view.y + view.h * 0.3;
+        for (line, size, weight, color) in [
+            (title, 7.4, Weight::SemiBold, rgb(TEXT)),
+            (text, 5.2, Weight::Regular, self.palette.muted),
+        ] {
+            let line = fit(ui, line, size, weight, view.w);
+            let w = ui.text_width(&line, size, weight);
+            ui.text(cx - w / 2.0, y, &line, size, weight, color);
+            y += ui.line_height(size) + 3.0;
+        }
+    }
+
+    fn draw_store_hero(
+        &mut self,
+        ui: &mut Ui,
+        hero: Rect,
+        view: Rect,
+        items: &[Item],
+        gui_scale: f32,
+    ) {
+        let visible = hero.y + hero.h > view.y && hero.y < view.y + view.h;
+        if !visible {
+            return;
+        }
         ui.rect(hero.x, hero.y, hero.w, hero.h, self.palette.card, 8.0);
-        let tint_w = hero.w * 0.5;
+        let tint_w = hero.w * 0.46;
         ui.rect(
             hero.x + hero.w - tint_w,
             hero.y,
             tint_w,
             hero.h,
-            alpha(self.palette.accent, 0.08),
+            alpha(self.palette.accent, 0.09),
             8.0,
         );
         corner_accents(ui, hero, self.palette.accent);
-        let Some(item) = items.iter().rev().find(|item| item.cape.is_some()) else {
+        let Some((index, item)) = items
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, item)| item.cape.is_some())
+        else {
             return;
         };
-        let pad = 12.0;
-        let text_w = hero.w * 0.52 - pad;
-        let block = ui.line_height(4.4) + ui.line_height(10.0) + ui.line_height(4.8) + 2.0;
+        let hit = Hit::StoreCard(index);
+        if self.is_hovered(hit) {
+            ui.stroke(
+                hero.x,
+                hero.y,
+                hero.w,
+                hero.h,
+                self.palette.accent,
+                8.0,
+                0.8,
+            );
+        }
+        let pad = 16.0;
+        let text_w = hero.w * 0.5 - pad;
+        let (tag, title, body) = (4.6, 12.0, 5.0);
+        let lines = wrap(ui, &item.about, body, text_w);
+        let shown = lines.len().min(2);
+        let block =
+            ui.line_height(tag) + ui.line_height(title) + 3.0 + shown as f32 * ui.line_height(body);
         let mut y = hero.y + (hero.h - block) / 2.0;
         ui.text(
             hero.x + pad,
             y,
             "NEW",
-            4.4,
+            tag,
             Weight::SemiBold,
             self.palette.accent_text,
         );
-        y += ui.line_height(4.4) + 1.0;
-        let title = fit(ui, &item.name, 10.0, Weight::SemiBold, text_w);
-        ui.text(hero.x + pad, y, &title, 10.0, Weight::SemiBold, rgb(TEXT));
-        y += ui.line_height(10.0) + 1.0;
-        let about = fit(ui, &item.about, 4.8, Weight::Regular, text_w);
+        y += ui.line_height(tag);
+        let name = fit(ui, &item.name, title, Weight::SemiBold, text_w);
+        ui.text(hero.x + pad, y, &name, title, Weight::SemiBold, rgb(TEXT));
+        y += ui.line_height(title) + 3.0;
+        for (n, line) in lines.iter().take(2).enumerate() {
+            let line = if n == 1 && lines.len() > 2 {
+                fit(ui, &format!("{line}..."), body, Weight::Regular, text_w)
+            } else {
+                line.clone()
+            };
+            ui.text(
+                hero.x + pad,
+                y,
+                &line,
+                body,
+                Weight::Regular,
+                self.palette.muted,
+            );
+            y += ui.line_height(body);
+        }
+        if let Some(cape) = item.cape {
+            let h = hero.h * 0.9;
+            let rect = Rect::new(
+                hero.x + hero.w * 0.74 - h * 0.4,
+                hero.y + (hero.h - h) / 2.0,
+                h * 0.8,
+                h,
+            );
+            self.cape_thumb(ui, cape, rect, view, 0.6, gui_scale, true);
+        }
+        self.push(hero, hit);
+    }
+
+    fn draw_store_categories(
+        &mut self,
+        ui: &mut Ui,
+        view: Rect,
+        y: f32,
+        items: &[Item],
+        gui_scale: f32,
+    ) -> f32 {
+        let (name_size, sub_size) = (5.4, 4.2);
+        let height = CELL_THUMB + 4.0 + ui.line_height(name_size) + ui.line_height(sub_size);
+        let cape = items.iter().rev().find_map(|item| item.cape);
+        let mut x = view.x;
+        let live = Rect::new(x, y, CELL_W, height);
+        if let Some(cape) = cape {
+            let thumb = Rect::new(
+                x + (CELL_W - CELL_THUMB * 0.8) / 2.0,
+                y,
+                CELL_THUMB * 0.8,
+                CELL_THUMB,
+            );
+            self.cape_thumb(ui, cape, thumb, view, 1.3, gui_scale, true);
+        }
+        let hit = Hit::StoreTab(1);
+        let color = if self.is_hovered(hit) {
+            self.palette.accent_text
+        } else {
+            rgb(TEXT)
+        };
+        let ty = y + CELL_THUMB + 4.0;
+        let label_w = ui.text_width("Capes", name_size, Weight::SemiBold);
         ui.text(
-            hero.x + pad,
-            y,
-            &about,
-            4.8,
+            x + (CELL_W - label_w) / 2.0,
+            ty,
+            "Capes",
+            name_size,
+            Weight::SemiBold,
+            color,
+        );
+        let sub = format!("{} items", items.len());
+        let sub_w = ui.text_width(&sub, sub_size, Weight::Regular);
+        ui.text(
+            x + (CELL_W - sub_w) / 2.0,
+            ty + ui.line_height(name_size),
+            &sub,
+            sub_size,
             Weight::Regular,
             self.palette.muted,
         );
-        if let Some(cape) = item.cape {
-            let center = (hero.x + hero.w * 0.77, hero.y + hero.h / 2.0);
-            self.float_cape(ui, cape, center, hero.h * 0.86, 0.6, gui_scale);
+        self.push(live, hit);
+        x += CELL_W;
+        let dim = alpha(self.palette.muted, 0.45);
+        for (label, kind) in SOON {
+            category_icon(ui, kind, (x + CELL_W / 2.0, y + CELL_THUMB / 2.0), 9.0, dim);
+            let label_w = ui.text_width(label, name_size, Weight::SemiBold);
+            ui.text(
+                x + (CELL_W - label_w) / 2.0,
+                ty,
+                label,
+                name_size,
+                Weight::SemiBold,
+                dim,
+            );
+            let sub_w = ui.text_width("soon", sub_size, Weight::Regular);
+            ui.text(
+                x + (CELL_W - sub_w) / 2.0,
+                ty + ui.line_height(name_size),
+                "soon",
+                sub_size,
+                Weight::Regular,
+                alpha(self.palette.muted, 0.35),
+            );
+            x += CELL_W;
+        }
+        y + height
+    }
+
+    fn offer_pill(&self, item: &Item) -> (Cow<'static, str>, Color, PillIcon) {
+        let accent = self.palette.accent_text;
+        let equipped = item.owned() && item.cape.is_some_and(|c| crate::cosmetics::current() == c);
+        if equipped {
+            return (Cow::Borrowed("Equipped"), accent, PillIcon::Check);
+        }
+        if item.owned() {
+            return (Cow::Borrowed("Owned"), accent, PillIcon::Check);
+        }
+        match item.offer {
+            Offer::Code => (Cow::Borrowed("Code"), self.palette.muted, PillIcon::Lock),
+            Offer::Free => (Cow::Borrowed("Free"), accent, PillIcon::Check),
+            Offer::Coins(amount) => (Cow::Owned(amount.to_string()), rgb(COIN), PillIcon::Coin),
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn draw_store_row(
+    fn draw_store_rows(
         &mut self,
         ui: &mut Ui,
-        row: Rect,
         view: Rect,
+        y: f32,
+        items: &[Item],
+        gui_scale: f32,
+    ) -> f32 {
+        let columns = if view.w >= TWO_COLUMNS_W { 2 } else { 1 };
+        let row_w = (view.w - 4.0 - (columns - 1) as f32 * ROW_GAP) / columns as f32;
+        for (n, item) in items.iter().enumerate() {
+            let row = Rect::new(
+                view.x + (n % columns) as f32 * (row_w + ROW_GAP),
+                y + (n / columns) as f32 * (ROW_HEIGHT + ROW_GAP),
+                row_w,
+                ROW_HEIGHT,
+            );
+            if row.y + row.h < view.y || row.y > view.y + view.h {
+                continue;
+            }
+            let owned = item.owned();
+            let equipped = owned && item.cape.is_some_and(|c| crate::cosmetics::current() == c);
+            let (text, color, icon) = self.offer_pill(item);
+            let short: Arc<str> = match item.cape {
+                Some(cape) if owned => cape.hint(),
+                Some(cape) => cape.locked_hint(),
+                None => Arc::from(item.note()),
+            };
+            let spec = CapeRow {
+                hit: Hit::StoreCard(n),
+                choice: item.cape.unwrap_or(CapeChoice::NONE),
+                name: &item.name,
+                status: &short,
+                status_color: alpha(self.palette.muted, 0.8),
+                pill: Some(Pill {
+                    text: &text,
+                    color,
+                    icon,
+                }),
+                selected: false,
+                equipped,
+                open: owned,
+                phase: n as f32 * 1.7,
+            };
+            self.draw_cape_row(ui, row, view, &spec, gui_scale);
+        }
+        y + items.len().div_ceil(columns) as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP
+    }
+
+    fn back_link(&mut self, ui: &mut Ui, x: f32, y: f32) {
+        let hit = Hit::StoreBack;
+        let size = 5.4;
+        let w = ui.text_width("< Back", size, Weight::SemiBold);
+        let rect = Rect::new(x - 2.0, y - 1.0, w + 4.0, ui.line_height(size) + 2.0);
+        let color = if self.is_hovered(hit) {
+            rgb(TEXT)
+        } else {
+            self.palette.muted
+        };
+        ui.text(x, y, "< Back", size, Weight::SemiBold, color);
+        if self.is_focused(hit) {
+            super::outline(ui, rect, self.palette.accent, 3.0);
+        }
+        self.push(rect, hit);
+    }
+
+    fn draw_store_detail(
+        &mut self,
+        ui: &mut Ui,
+        view: Rect,
+        items: &[Item],
         index: usize,
-        item: &Item,
-        picked: bool,
         gui_scale: f32,
     ) {
+        self.back_link(ui, view.x + 1.0, view.y);
+        let Some(item) = items.get(index) else {
+            return;
+        };
+        let top = view.y + ui.line_height(5.4) + 6.0;
+        let left_w = (view.w * 0.42).floor();
+        let toolbar_h = 12.0;
+        let model = Rect::new(
+            view.x,
+            top,
+            left_w,
+            (view.y + view.h - top - toolbar_h - 6.0).max(0.0),
+        );
+        if let Some(cape) = item.cape {
+            let model_h = (model.h * 0.9).min(model.w * 1.6) * self.store_zoom;
+            self.push(model, Hit::LockerStage);
+            self.locker_preview = Some(LockerPreview::new(
+                ui,
+                (model.x + model.w / 2.0, model.y + model.h * 0.96),
+                model_h,
+                self.locker_yaw,
+                cape,
+                gui_scale,
+            ));
+        }
+        let buttons = [
+            (Hit::PreviewZoom(-1), "-", 14.0),
+            (Hit::PreviewZoom(1), "+", 14.0),
+            (Hit::PreviewReset, "Reset", 30.0),
+        ];
+        let total: f32 =
+            buttons.iter().map(|b| b.2).sum::<f32>() + 4.0 * (buttons.len() - 1) as f32;
+        let mut bx = model.x + (model.w - total) / 2.0;
+        let by = model.y + model.h + 6.0;
+        for (hit, label, w) in buttons {
+            self.button(ui, Rect::new(bx, by, w, toolbar_h), hit, label, false);
+            bx += w + 4.0;
+        }
+
+        let x = view.x + left_w + 18.0;
+        let w = (view.w - left_w - 18.0 - 4.0).max(60.0);
+        let mut y = top;
         let owned = item.owned();
-        let equipped = owned && item.cape.is_some_and(|c| crate::cosmetics::current() == c);
-        let (state, color) = self.store_state(item);
-        let price;
-        let note: &str = if owned {
-            state
-        } else {
-            match item.offer {
-                Offer::Code => "Code",
-                Offer::Free => "Free",
-                Offer::Coins(amount) => {
-                    price = format!("{amount} coins");
-                    &price
-                }
+        if !owned {
+            let strip = Rect::new(x, y, w, 13.0);
+            let hit = Hit::StoreCoins;
+            let tint = if self.is_hovered(hit) { 0.2 } else { 0.12 };
+            ui.rect(
+                strip.x,
+                strip.y,
+                strip.w,
+                strip.h,
+                alpha(self.palette.accent, tint),
+                5.0,
+            );
+            let text = fit(
+                ui,
+                "Want it free? Here is how",
+                5.0,
+                Weight::SemiBold,
+                w - 10.0,
+            );
+            ui.text(
+                strip.x + 6.0,
+                strip.y + (strip.h - ui.line_height(5.0)) / 2.0,
+                &text,
+                5.0,
+                Weight::SemiBold,
+                self.palette.accent_text,
+            );
+            if self.is_focused(hit) {
+                super::outline(ui, strip, self.palette.accent, 5.0);
             }
+            self.push(strip, hit);
+            y += strip.h + 8.0;
+        }
+        let name = fit(ui, &item.name, 12.0, Weight::SemiBold, w);
+        ui.text(x, y, &name, 12.0, Weight::SemiBold, rgb(TEXT));
+        y += ui.line_height(12.0) + 2.0;
+        let d = 9.0;
+        ui.rect(x, y, d, d, self.palette.accent_soft, d / 2.0);
+        ui.text(
+            x + 2.6,
+            y + (d - ui.line_height(4.6)) / 2.0,
+            "M",
+            4.6,
+            Weight::SemiBold,
+            self.palette.accent_text,
+        );
+        ui.text(
+            x + d + 4.0,
+            y + (d - ui.line_height(5.0)) / 2.0,
+            "By Mako",
+            5.0,
+            Weight::Regular,
+            self.palette.muted,
+        );
+        y += d + 6.0;
+        let (text, color, icon) = self.offer_pill(item);
+        let price = match (owned, item.offer) {
+            (false, Offer::Code) => "Code only",
+            _ => text.as_ref(),
         };
-        let spec = CapeRow {
-            hit: Hit::StoreCard(index),
-            choice: item.cape.unwrap_or(CapeChoice::NONE),
-            name: &item.name,
-            status: &item.about,
-            status_color: alpha(self.palette.muted, 0.8),
-            note: Some((note, color)),
-            selected: picked,
-            equipped,
-            open: owned,
-            phase: index as f32 * 1.7,
-        };
-        self.draw_cape_row(ui, row, view, &spec, gui_scale);
+        self.draw_pill(
+            ui,
+            x + ui.text_width(price, 4.6, Weight::SemiBold) + 17.5,
+            y + 5.5,
+            &Pill {
+                text: price,
+                color,
+                icon,
+            },
+        );
+        y += 11.0 + 7.0;
+
+        let foot = view.y + view.h - STORE_BUTTON_H;
+        let more_h = 14.0 + 26.0;
+        let about = wrap(ui, &item.about, 5.0, w);
+        let line = ui.line_height(5.0);
+        let room = (foot - more_h - 10.0 - y).max(0.0);
+        let max_lines = (room / line).floor() as usize;
+        for text in about.iter().take(max_lines) {
+            ui.text(x, y, text, 5.0, Weight::Regular, self.palette.muted);
+            y += line;
+        }
+
+        let more_y = foot - more_h - 4.0;
+        let others = items
+            .iter()
+            .enumerate()
+            .filter(|(n, i)| *n != index && i.cape.is_some())
+            .take(4);
+        for (n, (other, entry)) in others.enumerate() {
+            let Some(cape) = entry.cape else { continue };
+            if more_y <= y {
+                break;
+            }
+            if n == 0 {
+                ui.text(
+                    x,
+                    more_y,
+                    "More like this",
+                    5.4,
+                    Weight::SemiBold,
+                    rgb(TEXT),
+                );
+            }
+            let cell = Rect::new(x + n as f32 * 34.0, more_y + 14.0, 22.0, 26.0);
+            let zone = Rect::new(cell.x - 4.0, cell.y - 1.0, cell.w + 8.0, cell.h + 2.0);
+            let hit = Hit::StoreCard(other);
+            if self.is_hovered(hit) {
+                ui.rect(zone.x, zone.y, zone.w, zone.h, alpha(rgb(TEXT), 0.06), 5.0);
+            }
+            self.cape_thumb(ui, cape, cell, view, 2.1 + n as f32, gui_scale, true);
+            self.push(zone, hit);
+        }
+
+        let button = Rect::new(x, foot, w, STORE_BUTTON_H);
+        let equipped = owned && item.cape.is_some_and(|c| crate::cosmetics::current() == c);
+        if owned && item.cape.is_some() {
+            let label = if equipped { "Take off" } else { "Equip" };
+            self.button(ui, button, Hit::StoreEquip(index), label, !equipped);
+        } else if item.offer == Offer::Code {
+            self.button(ui, button, Hit::Redeem, "Redeem a code", true);
+        } else {
+            let label = match item.offer {
+                Offer::Coins(amount) => format!("Get for {amount} coins soon"),
+                _ => "Free".to_string(),
+            };
+            let label = fit(ui, &label, 5.0, Weight::Regular, w);
+            let lw = ui.text_width(&label, 5.0, Weight::Regular);
+            ui.text(
+                button.x + (button.w - lw) / 2.0,
+                button.y + (button.h - ui.line_height(5.0)) / 2.0,
+                &label,
+                5.0,
+                Weight::Regular,
+                self.palette.muted,
+            );
+        }
+    }
+
+    fn draw_store_coins(&mut self, ui: &mut Ui, view: Rect) {
+        self.back_link(ui, view.x + 1.0, view.y);
+        let x = view.x + 1.0;
+        let mut y = view.y + ui.line_height(5.4) + 8.0;
+        coin(ui, (x + 6.0, y + 7.0), 12.0);
+        ui.text(x + 18.0, y, "Mako Coins", 12.0, Weight::SemiBold, rgb(TEXT));
+        y += ui.line_height(12.0) + 1.0;
+        ui.text(
+            x + 18.0,
+            y,
+            "Everything is free. Nothing is sold.",
+            5.4,
+            Weight::Regular,
+            self.palette.muted,
+        );
+        y += ui.line_height(5.4) + 10.0;
+        let text_w = (view.w - 20.0).max(60.0);
+        for (title, text) in EARN {
+            if y + 2.0 * ui.line_height(5.0) > view.y + view.h {
+                break;
+            }
+            ui.rect(x, y + 2.0, 2.0, 11.0, self.palette.accent, 1.0);
+            ui.text(x + 8.0, y, title, 6.0, Weight::SemiBold, rgb(TEXT));
+            y += ui.line_height(6.0);
+            let line = fit(ui, text, 5.0, Weight::Regular, text_w);
+            ui.text(x + 8.0, y, &line, 5.0, Weight::Regular, self.palette.muted);
+            y += ui.line_height(5.0) + 7.0;
+        }
+        if y + ui.line_height(5.0) <= view.y + view.h {
+            ui.text(
+                x,
+                y + 2.0,
+                "Your progress today and your streak will show here.",
+                5.0,
+                Weight::Regular,
+                alpha(self.palette.muted, 0.7),
+            );
+        }
     }
 }

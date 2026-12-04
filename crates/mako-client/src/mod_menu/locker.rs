@@ -1,10 +1,11 @@
+use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
 use mako_render::{Color, Ui, Weight, rgb, rgba};
 
 use super::{
-    DANGER, Glyph, Hit, ModMenu, STORE_BUTTON_H, TEXT, alpha, cosmetics_icon, fit, glyph_icon,
-    lock_icon, outline,
+    DANGER, Glyph, Hit, ModMenu, STORE_BUTTON_H, TEXT, alpha, cosmetics_icon, fit, lock_icon,
+    outline, poly, ring,
 };
 use crate::cosmetics::{self, CapeChoice};
 use crate::mod_preview::{FloatCape, LockerPreview};
@@ -21,12 +22,15 @@ const SOON_TOP: [&str; 4] = ["Wings", "Hats", "Emotes", "Badges"];
 const SOON_BOTTOM: &str = "Outfits";
 const CATEGORY_W: f32 = 88.0;
 const CATEGORY_H: f32 = 17.0;
-const LIST_MIN_W: f32 = 150.0;
-const LIST_MAX_W: f32 = 230.0;
-const LIST_SHARE: f32 = 0.36;
+const LIST_MIN_W: f32 = 170.0;
+const LIST_MAX_W: f32 = 330.0;
+const LIST_SHARE: f32 = 0.46;
 const COLUMN_GAP: f32 = 14.0;
-const ROW_HEIGHT: f32 = 30.0;
-const THUMB_W: f32 = 20.0;
+pub(super) const ROW_HEIGHT: f32 = 46.0;
+const ROW_GAP: f32 = 4.0;
+const TWO_COLUMNS_W: f32 = 270.0;
+pub(super) const COIN: u32 = 0xf5c542;
+pub(super) const COIN_RIM: u32 = 0xc98f12;
 const ENTER_CODE_W: f32 = 70.0;
 const BOB: f32 = 0.035;
 const SWAY_DEGREES: f32 = 55.0;
@@ -60,6 +64,77 @@ fn items(tab: usize) -> Arc<[CapeChoice]> {
     match tab {
         0 => CapeChoice::listed(),
         _ => Arc::from([]),
+    }
+}
+
+pub(super) fn category_icon(ui: &mut Ui, kind: usize, (cx, cy): (f32, f32), r: f32, color: Color) {
+    let w = (r * 0.22).max(0.9);
+    let at = |x: f32, y: f32| (cx + x * r, cy + y * r);
+    match kind {
+        0 => {
+            let cape = [
+                at(-0.45, -0.9),
+                at(0.45, -0.9),
+                at(0.85, 0.9),
+                at(-0.85, 0.9),
+            ];
+            poly(ui, &cape, w, color);
+            ui.line(at(-0.45, -0.55), at(0.45, -0.55), w, color);
+        }
+        1 => {
+            for side in [-1.0_f32, 1.0] {
+                let wing = [
+                    at(side * 0.12, 0.5),
+                    at(side * 0.5, -0.25),
+                    at(side * 0.95, -0.85),
+                    at(side * 0.8, 0.05),
+                    at(side * 0.55, 0.7),
+                ];
+                for pair in wing.windows(2) {
+                    ui.line(pair[0], pair[1], w, color);
+                }
+            }
+        }
+        2 => {
+            let crown = [
+                at(-0.55, 0.45),
+                at(-0.55, -0.35),
+                at(0.0, -0.8),
+                at(0.55, -0.35),
+                at(0.55, 0.45),
+            ];
+            for pair in crown.windows(2) {
+                ui.line(pair[0], pair[1], w, color);
+            }
+            ui.line(at(-0.95, 0.45), at(0.95, 0.45), w, color);
+        }
+        3 => {
+            ring(ui, (cx, cy), r * 0.9, w, 0.0, TAU, color);
+            for x in [-0.33, 0.33] {
+                let (ex, ey) = at(x, -0.2);
+                ui.rect(ex - w / 2.0, ey - w / 2.0, w, w, color, w / 2.0);
+            }
+            ring(
+                ui,
+                (cx, cy + r * 0.05),
+                r * 0.5,
+                w,
+                0.15 * PI,
+                0.85 * PI,
+                color,
+            );
+        }
+        4 => {
+            let shield = [
+                at(-0.7, -0.8),
+                at(0.7, -0.8),
+                at(0.7, 0.1),
+                at(0.0, 0.95),
+                at(-0.7, 0.1),
+            ];
+            poly(ui, &shield, w, color);
+        }
+        _ => cosmetics_icon(ui, (cx, cy), r, color),
     }
 }
 
@@ -106,13 +181,26 @@ pub(super) fn cape_art(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PillIcon {
+    Lock,
+    Coin,
+    Check,
+}
+
+pub(super) struct Pill<'a> {
+    pub text: &'a str,
+    pub color: Color,
+    pub icon: PillIcon,
+}
+
 pub(super) struct CapeRow<'a> {
     pub hit: Hit,
     pub choice: CapeChoice,
     pub name: &'a str,
     pub status: &'a str,
     pub status_color: Color,
-    pub note: Option<(&'a str, Color)>,
+    pub pill: Option<Pill<'a>>,
     pub selected: bool,
     pub equipped: bool,
     pub open: bool,
@@ -206,6 +294,64 @@ impl ModMenu {
         }
     }
 
+    pub(super) fn draw_pill(&self, ui: &mut Ui, right: f32, cy: f32, pill: &Pill<'_>) -> f32 {
+        let size = 4.6;
+        let height = 11.0;
+        let icon_w = 6.5;
+        let text_w = ui.text_width(pill.text, size, Weight::SemiBold);
+        let width = text_w + icon_w + 11.0;
+        let x = right - width;
+        ui.rect(
+            x,
+            cy - height / 2.0,
+            width,
+            height,
+            alpha(pill.color, 0.16),
+            height / 2.0,
+        );
+        let icon = (x + 6.0, cy);
+        match pill.icon {
+            PillIcon::Lock => lock_icon(ui, (icon.0, icon.1 + 0.4), 1.9, pill.color),
+            PillIcon::Coin => {
+                let d = 5.0;
+                ui.rect(icon.0 - d / 2.0, cy - d / 2.0, d, d, rgb(COIN), d / 2.0);
+                let inner = d * 0.5;
+                ui.rect(
+                    icon.0 - inner / 2.0,
+                    cy - inner / 2.0,
+                    inner,
+                    inner,
+                    rgb(COIN_RIM),
+                    inner / 2.0,
+                );
+            }
+            PillIcon::Check => {
+                ui.line(
+                    (icon.0 - 1.8, cy),
+                    (icon.0 - 0.5, cy + 1.4),
+                    0.9,
+                    pill.color,
+                );
+                ui.line(
+                    (icon.0 - 0.5, cy + 1.4),
+                    (icon.0 + 2.0, cy - 1.6),
+                    0.9,
+                    pill.color,
+                );
+            }
+        }
+        let ty = cy - ui.line_height(size) / 2.0;
+        ui.text(
+            x + 6.0 + icon_w,
+            ty,
+            pill.text,
+            size,
+            Weight::SemiBold,
+            pill.color,
+        );
+        width
+    }
+
     pub(super) fn draw_cape_row(
         &mut self,
         ui: &mut Ui,
@@ -226,7 +372,8 @@ impl ModMenu {
         if self.is_focused(spec.hit) {
             outline(ui, row, accent, 5.0);
         }
-        let thumb = Rect::new(row.x + 8.0, row.y + 2.0, THUMB_W, row.h - 4.0);
+        let thumb_h = row.h - 4.0;
+        let thumb = Rect::new(row.x + 8.0, row.y + 2.0, thumb_h * 0.78, thumb_h);
         self.cape_thumb(
             ui,
             spec.choice,
@@ -243,11 +390,9 @@ impl ModMenu {
         let (name_size, state_size) = (6.0, 4.8);
         let text_x = thumb.x + thumb.w + 9.0;
         let mut right = row.x + row.w - 7.0;
-        if let Some((note, color)) = spec.note {
-            let w = ui.text_width(note, state_size, Weight::SemiBold);
-            let y = row.y + (row.h - ui.line_height(state_size)) / 2.0;
-            ui.text(right - w, y, note, state_size, Weight::SemiBold, color);
-            right -= w + 6.0;
+        if let Some(pill) = &spec.pill {
+            let cy = row.y + row.h / 2.0;
+            right -= self.draw_pill(ui, right, cy, pill) + 6.0;
         }
         let text_w = (right - text_x).max(0.0);
         let block = ui.line_height(name_size) + ui.line_height(state_size) + 1.0;
@@ -291,7 +436,7 @@ impl ModMenu {
     fn draw_locker_categories(&mut self, ui: &mut Ui, col: Rect) {
         let muted = self.palette.muted;
         let mut y = col.y;
-        for (i, (label, glyph)) in TABS.iter().enumerate() {
+        for (i, (label, _)) in TABS.iter().enumerate() {
             let hit = Hit::LockerTab(i);
             let row = Rect::new(col.x, y, col.w, CATEGORY_H);
             let active = self.locker_tab == i;
@@ -316,7 +461,7 @@ impl ModMenu {
             } else {
                 muted
             };
-            glyph_icon(ui, *glyph, (row.x + 9.0, row.y + row.h / 2.0), 4.6, color);
+            category_icon(ui, i, (row.x + 9.0, row.y + row.h / 2.0), 4.6, color);
             let ty = row.y + (row.h - ui.line_height(5.8)) / 2.0;
             ui.text(row.x + 18.0, ty, label, 5.8, Weight::SemiBold, color);
             let number = count(i).saturating_sub(1).to_string();
@@ -333,8 +478,9 @@ impl ModMenu {
             self.push(row, hit);
             y += CATEGORY_H + 2.0;
         }
-        for label in SOON_TOP {
-            self.draw_soon_row(ui, Rect::new(col.x, y, col.w, CATEGORY_H), label);
+        for (n, label) in SOON_TOP.into_iter().enumerate() {
+            let row = Rect::new(col.x, y, col.w, CATEGORY_H);
+            self.draw_soon_row(ui, row, label, n + 1);
             y += CATEGORY_H + 2.0;
         }
         let bottom = col.y + col.h - CATEGORY_H;
@@ -342,18 +488,13 @@ impl ModMenu {
             ui,
             Rect::new(col.x, bottom.max(y), col.w, CATEGORY_H),
             SOON_BOTTOM,
+            SOON_TOP.len() + 1,
         );
     }
 
-    fn draw_soon_row(&self, ui: &mut Ui, row: Rect, label: &str) {
+    fn draw_soon_row(&self, ui: &mut Ui, row: Rect, label: &str, kind: usize) {
         let dim = alpha(self.palette.muted, 0.5);
-        glyph_icon(
-            ui,
-            Glyph::Locker,
-            (row.x + 9.0, row.y + row.h / 2.0),
-            4.6,
-            dim,
-        );
+        category_icon(ui, kind, (row.x + 9.0, row.y + row.h / 2.0), 4.6, dim);
         let ty = row.y + (row.h - ui.line_height(5.8)) / 2.0;
         ui.text(row.x + 18.0, ty, label, 5.8, Weight::SemiBold, dim);
         let w = ui.text_width("soon", 4.2, Weight::Regular);
@@ -374,17 +515,20 @@ impl ModMenu {
         let list = Rect::new(col.x, col.y, col.w, (col.h - footer_h - 4.0).max(0.0));
         let tab = self.locker_tab.min(TABS.len() - 1);
         let choices = items(tab);
-        let content = (choices.len() as f32 * ROW_HEIGHT - 2.0).max(0.0);
+        let columns = if list.w >= TWO_COLUMNS_W { 2 } else { 1 };
+        let row_w = (list.w - 4.0 - (columns - 1) as f32 * ROW_GAP) / columns as f32;
+        let lines = choices.len().div_ceil(columns);
+        let content = (lines as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP).max(0.0);
         self.list_scroll.set_max(content - list.h);
         let offset = self.list_scroll.offset();
         let equipped = cosmetics::effective();
         self.set_clip(ui, Some(list));
         for (n, &choice) in choices.iter().enumerate() {
             let row = Rect::new(
-                list.x,
-                list.y + n as f32 * ROW_HEIGHT - offset,
-                list.w - 4.0,
-                ROW_HEIGHT - 2.0,
+                list.x + (n % columns) as f32 * (row_w + ROW_GAP),
+                list.y + (n / columns) as f32 * (ROW_HEIGHT + ROW_GAP) - offset,
+                row_w,
+                ROW_HEIGHT,
             );
             if row.y + row.h < list.y || row.y > list.y + list.h {
                 continue;
@@ -412,7 +556,7 @@ impl ModMenu {
                 name: &label,
                 status: &status,
                 status_color: color,
-                note: None,
+                pill: None,
                 selected: choice == self.locker_pick,
                 equipped: is_equipped,
                 open,
