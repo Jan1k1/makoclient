@@ -226,7 +226,11 @@ impl ModMenu {
             y = claim.y + claim.h + message_h;
         }
         y += 12.0;
-        y = self.section_label(ui, view.x, y, "All capes");
+        let label_h = ui.line_height(5.8) + 4.0;
+        if offset >= 0.5 || y + label_h + ROW_HEIGHT <= view.y + view.h {
+            self.section_label(ui, view.x, y, "All capes");
+        }
+        y += label_h;
         y = self.draw_store_rows(ui, view, y, items, gui_scale);
         self.finish_scroll(ui, view, y, offset);
     }
