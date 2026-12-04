@@ -16,6 +16,8 @@ use winit::keyboard::KeyCode;
 
 use crate::chat::{self, Span, Translations};
 use crate::chat_view::{draw_tooltip, draw_tooltip_above};
+use crate::coin_pill;
+use crate::coins;
 use crate::favicon;
 use crate::font::{BitmapFont, LINE};
 use crate::lan::{self, Discovery};
@@ -68,6 +70,7 @@ const ACCOUNT_HEAD: f32 = 16.0;
 const CROSS: i32 = 7;
 const YES_NO_W: f32 = 150.0;
 const YELLOW: u32 = 0xffff55;
+const COIN_TOAST_FOR: Duration = Duration::from_secs(5);
 const PROFILE_GAP: f32 = 6.0;
 const MAIN_RADIUS: f32 = 5.0;
 const BAR_MARGIN: f32 = 12.0;
@@ -349,6 +352,7 @@ pub struct Menu {
     icons_dirty: bool,
     default_icon: Option<u16>,
     import_offer: Option<String>,
+    coin_toast: Option<(String, Instant)>,
     safe_mode_notice: bool,
     accounts_available: bool,
     button_style: ButtonStyle,
@@ -544,6 +548,7 @@ impl Menu {
             icons_dirty: true,
             default_icon: None,
             import_offer: None,
+            coin_toast: None,
             safe_mode_notice: false,
             accounts_available: false,
             button_style: ButtonStyle::default(),
@@ -2003,9 +2008,38 @@ impl Menu {
         }
         let elapsed = now.saturating_duration_since(self.started_at).as_millis();
         let blink = (elapsed / 300).is_multiple_of(2);
+        if title && let Some(text) = coins::take_toast() {
+            self.coin_toast = Some((text, now));
+        }
+        if self
+            .coin_toast
+            .as_ref()
+            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= COIN_TOAST_FOR)
+        {
+            self.coin_toast = None;
+        }
         match &self.page {
             Page::Title => {
                 let layout = self.title_layout(size);
+                if let Some(balance) = coins::balance() {
+                    let text = coins::label(balance);
+                    let right = if self.accounts_available {
+                        profile_chip::rect(w, self.profile_top(), &self.username).x - coin_pill::GAP
+                    } else {
+                        w - coin_pill::GAP
+                    };
+                    let top = self.profile_top();
+                    let pill = coin_pill::rect(right, top, font.width(&text));
+                    coin_pill::draw(ui, font, pill, &text);
+                    if let Some((toast, _)) = &self.coin_toast {
+                        let rect = coin_pill::toast_rect(
+                            pill.x + pill.w,
+                            top + coin_pill::HEIGHT + 4.0,
+                            font.width(toast),
+                        );
+                        coin_pill::draw_toast(ui, font, rect, toast);
+                    }
+                }
                 if layout.logo_size > 0.0 {
                     let mut logo = layout.logo_size;
                     let (width, _) = crate::brand::lockup_size(ui, logo, true);
@@ -2391,6 +2425,11 @@ impl Menu {
                     }
                     _ => {}
                 }
+            }
+            if title && item.id == Action::Store {
+                let alpha = if hover { 1.0 } else { 0.8 };
+                let Rect { x, y, w, h } = item.rect;
+                ui.stroke(x, y, w, h, rgba(coin_pill::GOLD, alpha), 2.0, 1.0);
             }
         }
         if let Some((rect, label)) = tip {
