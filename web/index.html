@@ -97,19 +97,20 @@
   .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px; }
   .more { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); color: var(--muted); font-size: 12.5px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; padding: 5px 12px; border-radius: 4px; background: rgba(2, 6, 15, 0.5); }
   .more:hover { color: var(--text); text-decoration: none; }
+  section.chapter#why, section.chapter#speed, section.chapter#fps, section.chapter#download, section.chapter#faq { content-visibility: auto; contain-intrinsic-size: auto 900px; }
   section.chapter { max-width: 1080px; margin: 0 auto; padding: clamp(88px, 11vh, 140px) 24px; scroll-margin-top: calc(var(--nav-h) + 8px); }
   h2 { margin: 0; font-size: clamp(28px, 3.8vw, 44px); line-height: 1.08; font-weight: 600; letter-spacing: -0.025em; text-shadow: 0 3px 22px rgba(2, 6, 15, 0.95); }
   .center-head { text-align: center; }
   .lead { margin: 8px 0 0; color: var(--muted); font-size: 16px; text-shadow: 0 2px 16px rgba(2, 6, 15, 0.95); }
   .showcase-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; }
-  .tabs { display: inline-flex; align-items: center; gap: 4px; padding: 4px; background: var(--glass); border: 1px solid var(--edge-hi); border-radius: 6px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  .tabs { display: inline-flex; align-items: center; gap: 4px; padding: 4px; background: var(--glass); border: 1px solid var(--edge-hi); border-radius: 6px; }
   .tabs button { height: 34px; padding: 0 14px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: 600 14px/1 inherit; cursor: pointer; white-space: nowrap; transition: color 140ms ease, background-color 140ms ease; }
   .tabs button:hover { color: var(--text); }
   .tabs button[aria-selected="true"] { background: var(--blue); color: #fff; }
-  .stage-shell { margin-top: 20px; background: rgba(4, 10, 20, 0.86); border: 1px solid var(--edge-hi); border-radius: 10px; overflow: hidden; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55); }
+  .stage-shell { margin-top: 20px; background: rgba(4, 10, 20, 0.86); border: 1px solid var(--edge-hi); border-radius: 10px; overflow: hidden; box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55); }
   .stage-frame { position: relative; aspect-ratio: 16 / 9.06; background: #040811; overflow: hidden; }
   .stage-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .stage-toggle { position: absolute; right: 14px; bottom: 14px; z-index: 2; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 4px; border: 1px solid rgba(238, 244, 250, 0.22); background: rgba(2, 6, 15, 0.78); color: var(--text); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); font: 600 13px/1 inherit; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; }
+  .stage-toggle { position: absolute; right: 14px; bottom: 14px; z-index: 2; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 4px; border: 1px solid rgba(238, 244, 250, 0.22); background: rgba(2, 6, 15, 0.78); color: var(--text); font: 600 13px/1 inherit; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; }
   .stage-toggle:hover { background: rgba(14, 24, 44, 0.95); border-color: var(--blue-light); }
   .stage-toggle[hidden] { display: none; }
   .stage-toggle svg { width: 13px; height: 13px; fill: currentColor; }
@@ -134,7 +135,7 @@
   .pt-link { display: inline-flex; align-items: center; gap: 6px; color: var(--blue-light); }
   .pt-link:hover { color: #8ec0ff; text-decoration: underline; }
   .pt-link svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .beta-split { margin: 40px auto 0; max-width: 860px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid var(--edge-hi); border-radius: 8px; overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45); }
+  .beta-split { margin: 40px auto 0; max-width: 860px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--glass); border: 1px solid var(--edge-hi); border-radius: 8px; overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45); }
   .beta-col { padding: 28px 30px; display: flex; flex-direction: column; align-items: flex-start; }
   .beta-col + .beta-col { border-left: 1px solid var(--edge); }
   .beta-col.paid { background: linear-gradient(180deg, rgba(7, 114, 254, 0.14) 0%, transparent 72%); }
@@ -147,7 +148,7 @@
   .beta-col .btn { margin-top: auto; }
   .beta-note { margin: 18px auto 0; max-width: 860px; text-align: center; font-size: 13px; color: var(--muted); line-height: 1.6; text-shadow: 0 2px 12px rgba(2, 6, 15, 0.95); }
   .beta-note strong { color: var(--text); font-weight: 600; }
-  .faq { max-width: 800px; margin: 32px auto 0; background: var(--glass); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
+  .faq { max-width: 800px; margin: 32px auto 0; background: var(--glass); border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
   @media (max-width: 820px) {
     .points-grid { grid-template-columns: 1fr; gap: 24px; }
     .beta-split { grid-template-columns: 1fr; }
@@ -159,7 +160,7 @@
     .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .speed { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 24px; align-items: start; max-width: 960px; margin: 40px auto 0; }
-  .bench-wrap { padding: 10px 6px; background: rgba(4, 10, 20, 0.86); border: 1px solid var(--edge-hi); border-radius: 10px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55); }
+  .bench-wrap { padding: 10px 6px; background: rgba(4, 10, 20, 0.86); border: 1px solid var(--edge-hi); border-radius: 10px; box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55); }
   .bench { width: 100%; border-collapse: collapse; }
   .bench caption { padding: 6px 12px 10px; color: var(--muted); font-size: 14px; text-align: left; }
   .bench th { padding: 9px 10px; text-align: left; font-size: 15px; font-weight: 600; white-space: nowrap; }
@@ -257,11 +258,10 @@
       <div class="stage-frame">
         <img
           data-stage-img
-          src="assets/menu/tour.gif"
+          src="assets/menu/tour.webp"
           alt="A tour of the in-game menu: turning mods on, the crosshair editor, the zoom key and the settings"
           width="960"
           height="544"
-          fetchpriority="high"
         >
         <button type="button" class="stage-toggle" data-stage-toggle aria-pressed="false">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>
@@ -274,31 +274,31 @@
           data-anim="assets/menu/tour.gif"
           data-still="assets/menu/tour.webp"
           data-alt="A tour of the in-game menu">
-          <img src="assets/menu/tour.webp" alt="" width="96" height="56" decoding="async">
+          <img loading="lazy" src="assets/menu/tour.webp" alt="" width="96" height="56" decoding="async">
           <span>Tour</span>
         </button>
         <button type="button" class="pick" data-item aria-pressed="false"
           data-still="assets/menu/mods-mixed.webp"
           data-alt="The in-game mods menu with Keystrokes, FPS and Coordinates turned on">
-          <img src="assets/menu/mods-mixed.webp" alt="" width="96" height="56" decoding="async">
+          <img loading="lazy" src="assets/menu/mods-mixed.webp" alt="" width="96" height="56" decoding="async">
           <span>Mod grid</span>
         </button>
         <button type="button" class="pick" data-item aria-pressed="false"
           data-still="assets/menu/crosshair-editor.webp"
           data-alt="The custom crosshair editor with a pixel grid and preview">
-          <img src="assets/menu/crosshair-editor.webp" alt="" width="96" height="56" decoding="async">
+          <img loading="lazy" src="assets/menu/crosshair-editor.webp" alt="" width="96" height="56" decoding="async">
           <span>Crosshair</span>
         </button>
         <button type="button" class="pick" data-item aria-pressed="false"
           data-still="assets/menu/zoom.webp"
           data-alt="The zoom settings while choosing a keybind">
-          <img src="assets/menu/zoom.webp" alt="" width="96" height="56" decoding="async">
+          <img loading="lazy" src="assets/menu/zoom.webp" alt="" width="96" height="56" decoding="async">
           <span>Keybinds</span>
         </button>
         <button type="button" class="pick" data-item aria-pressed="false"
           data-still="assets/menu/mods-server.webp"
           data-alt="The mods menu showing server-locked mods">
-          <img src="assets/menu/mods-server.webp" alt="" width="96" height="56" decoding="async">
+          <img loading="lazy" src="assets/menu/mods-server.webp" alt="" width="96" height="56" decoding="async">
           <span>Server locks</span>
         </button>
       </div>
@@ -308,19 +308,19 @@
           data-anim="assets/menu/theme.gif"
           data-still="assets/menu/theme.webp"
           data-alt="Switching between Mako and Sakura themes">
-          <img src="assets/menu/theme.webp" alt="" width="96" height="56" decoding="async">
+          <img loading="lazy" src="assets/menu/theme.webp" alt="" width="96" height="56" decoding="async">
           <span>Switch</span>
         </button>
         <button type="button" class="pick" data-item aria-pressed="false"
           data-still="assets/menu/title-mako.webp"
           data-alt="The title screen in the Mako theme">
-          <img src="assets/menu/title-mako.webp" alt="" width="96" height="56" decoding="async">
+          <img loading="lazy" src="assets/menu/title-mako.webp" alt="" width="96" height="56" decoding="async">
           <span>Mako</span>
         </button>
         <button type="button" class="pick" data-item aria-pressed="false"
           data-still="assets/menu/title-sakura.webp"
           data-alt="The title screen in the Sakura theme">
-          <img src="assets/menu/title-sakura.webp" alt="" width="96" height="56" decoding="async">
+          <img loading="lazy" src="assets/menu/title-sakura.webp" alt="" width="96" height="56" decoding="async">
           <span>Sakura</span>
         </button>
       </div>
@@ -414,12 +414,12 @@
       <div class="bench-wrap">
         <table class="bench">
           <caption>Play to main menu, Minecraft 1.8.9. Click a client to watch.</caption>
-          <tr class="mako"><th scope="row"><img src="assets/mako-favicon.svg" alt="" width="28" height="28">Mako Client</th><td class="bar"><div class="fill" style="width: 4.1%"></div></td><td class="val">1.72 s</td></tr>
-          <tr data-clip="prism"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img src="assets/bench/prism.png" alt="" width="28" height="28">Prism Launcher</button></th><td class="bar"><div class="fill" style="width: 11.7%"></div></td><td class="val">4.95 s<small>2.8× slower</small></td></tr>
-          <tr data-clip="oneclient"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img src="assets/bench/oneclient.png" alt="" width="28" height="28">OneClient</button></th><td class="bar"><div class="fill" style="width: 45.0%"></div></td><td class="val">18.95 s<small>11× slower</small></td></tr>
-          <tr data-clip="lunar" class="on"><th scope="row"><button type="button" class="bench-pick" aria-pressed="true"><img src="assets/bench/lunar.png" alt="" width="28" height="28">Lunar Client</button></th><td class="bar"><div class="fill" style="width: 58.1%"></div></td><td class="val">24.50 s<small>14× slower</small></td></tr>
-          <tr data-clip="dawn"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img src="assets/bench/dawn.png" alt="" width="28" height="28">Dawn Client</button></th><td class="bar"><div class="fill" style="width: 71.4%"></div></td><td class="val">30.10 s<small>17× slower</small></td></tr>
-          <tr data-clip="badlion"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img src="assets/bench/badlion.png" alt="" width="28" height="28">Badlion Client</button></th><td class="bar"><div class="fill" style="width: 100.0%"></div></td><td class="val">42.15 s<small>24× slower</small></td></tr>
+          <tr class="mako"><th scope="row"><img src="assets/mako-favicon.svg" alt="" width="28" height="28" loading="lazy">Mako Client</th><td class="bar"><div class="fill" style="width: 4.1%"></div></td><td class="val">1.72 s</td></tr>
+          <tr data-clip="prism"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/prism.png" alt="" width="28" height="28">Prism Launcher</button></th><td class="bar"><div class="fill" style="width: 11.7%"></div></td><td class="val">4.95 s<small>2.8× slower</small></td></tr>
+          <tr data-clip="oneclient"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/oneclient.png" alt="" width="28" height="28">OneClient</button></th><td class="bar"><div class="fill" style="width: 45.0%"></div></td><td class="val">18.95 s<small>11× slower</small></td></tr>
+          <tr data-clip="lunar" class="on"><th scope="row"><button type="button" class="bench-pick" aria-pressed="true"><img loading="lazy" src="assets/bench/lunar.png" alt="" width="28" height="28">Lunar Client</button></th><td class="bar"><div class="fill" style="width: 58.1%"></div></td><td class="val">24.50 s<small>14× slower</small></td></tr>
+          <tr data-clip="dawn"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/dawn.png" alt="" width="28" height="28">Dawn Client</button></th><td class="bar"><div class="fill" style="width: 71.4%"></div></td><td class="val">30.10 s<small>17× slower</small></td></tr>
+          <tr data-clip="badlion"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/badlion.png" alt="" width="28" height="28">Badlion Client</button></th><td class="bar"><div class="fill" style="width: 100.0%"></div></td><td class="val">42.15 s<small>24× slower</small></td></tr>
         </table>
         <p class="speed-note">One launch each on the same laptop: Ryzen 5 PRO 5650U, 16 GB RAM, Fedora 44.</p>
       </div>
@@ -434,23 +434,23 @@
       <div class="bench-wrap">
         <table class="bench">
           <caption>Average FPS in game</caption>
-          <tr class="mako"><th scope="row"><img src="assets/mako-favicon.svg" alt="" width="28" height="28">Mako Client</th><td class="bar"><div class="fill" style="width: 100.0%"></div></td><td class="val">1,162</td></tr>
-          <tr><th scope="row"><img src="assets/bench/oneclient.png" alt="" width="28" height="28">OneClient</th><td class="bar"><div class="fill" style="width: 85.9%"></div></td><td class="val">998</td></tr>
-          <tr><th scope="row"><img src="assets/bench/prism.png" alt="" width="28" height="28">Vanilla 1.8.9</th><td class="bar"><div class="fill" style="width: 51.1%"></div></td><td class="val">594</td></tr>
-          <tr><th scope="row"><img src="assets/bench/dawn.png" alt="" width="28" height="28">Dawn Client</th><td class="bar"><div class="fill" style="width: 47.3%"></div></td><td class="val">550</td></tr>
-          <tr><th scope="row"><img src="assets/bench/badlion.png" alt="" width="28" height="28">Badlion Client</th><td class="bar"><div class="fill" style="width: 46.4%"></div></td><td class="val">539</td></tr>
-          <tr><th scope="row"><img src="assets/bench/lunar.png" alt="" width="28" height="28">Lunar Client</th><td class="bar"><div class="fill" style="width: 40.7%"></div></td><td class="val">473</td></tr>
+          <tr class="mako"><th scope="row"><img src="assets/mako-favicon.svg" alt="" width="28" height="28" loading="lazy">Mako Client</th><td class="bar"><div class="fill" style="width: 100.0%"></div></td><td class="val">1,162</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/oneclient.png" alt="" width="28" height="28">OneClient</th><td class="bar"><div class="fill" style="width: 85.9%"></div></td><td class="val">998</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/prism.png" alt="" width="28" height="28">Vanilla 1.8.9</th><td class="bar"><div class="fill" style="width: 51.1%"></div></td><td class="val">594</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/dawn.png" alt="" width="28" height="28">Dawn Client</th><td class="bar"><div class="fill" style="width: 47.3%"></div></td><td class="val">550</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/badlion.png" alt="" width="28" height="28">Badlion Client</th><td class="bar"><div class="fill" style="width: 46.4%"></div></td><td class="val">539</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/lunar.png" alt="" width="28" height="28">Lunar Client</th><td class="bar"><div class="fill" style="width: 40.7%"></div></td><td class="val">473</td></tr>
         </table>
       </div>
       <div class="bench-wrap">
         <table class="bench">
           <caption>1% low FPS: the dips you feel in a fight</caption>
-          <tr class="mako"><th scope="row"><img src="assets/mako-favicon.svg" alt="" width="28" height="28">Mako Client</th><td class="bar"><div class="fill" style="width: 100.0%"></div></td><td class="val">619</td></tr>
-          <tr><th scope="row"><img src="assets/bench/oneclient.png" alt="" width="28" height="28">OneClient</th><td class="bar"><div class="fill" style="width: 57.5%"></div></td><td class="val">356</td></tr>
-          <tr><th scope="row"><img src="assets/bench/prism.png" alt="" width="28" height="28">Vanilla 1.8.9</th><td class="bar"><div class="fill" style="width: 39.6%"></div></td><td class="val">245</td></tr>
-          <tr><th scope="row"><img src="assets/bench/badlion.png" alt="" width="28" height="28">Badlion Client</th><td class="bar"><div class="fill" style="width: 37.1%"></div></td><td class="val">230</td></tr>
-          <tr><th scope="row"><img src="assets/bench/dawn.png" alt="" width="28" height="28">Dawn Client</th><td class="bar"><div class="fill" style="width: 32.5%"></div></td><td class="val">201</td></tr>
-          <tr><th scope="row"><img src="assets/bench/lunar.png" alt="" width="28" height="28">Lunar Client</th><td class="bar"><div class="fill" style="width: 24.1%"></div></td><td class="val">149</td></tr>
+          <tr class="mako"><th scope="row"><img src="assets/mako-favicon.svg" alt="" width="28" height="28" loading="lazy">Mako Client</th><td class="bar"><div class="fill" style="width: 100.0%"></div></td><td class="val">619</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/oneclient.png" alt="" width="28" height="28">OneClient</th><td class="bar"><div class="fill" style="width: 57.5%"></div></td><td class="val">356</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/prism.png" alt="" width="28" height="28">Vanilla 1.8.9</th><td class="bar"><div class="fill" style="width: 39.6%"></div></td><td class="val">245</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/badlion.png" alt="" width="28" height="28">Badlion Client</th><td class="bar"><div class="fill" style="width: 37.1%"></div></td><td class="val">230</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/dawn.png" alt="" width="28" height="28">Dawn Client</th><td class="bar"><div class="fill" style="width: 32.5%"></div></td><td class="val">201</td></tr>
+          <tr><th scope="row"><img loading="lazy" src="assets/bench/lunar.png" alt="" width="28" height="28">Lunar Client</th><td class="bar"><div class="fill" style="width: 24.1%"></div></td><td class="val">149</td></tr>
         </table>
       </div>
       <p class="speed-note">Same Minecraft 1.8.9 world, same settings (1280×720, 8 chunks, VSync off), same laptop with a Ryzen 5 PRO 5650U and built-in graphics. Three runs per client, the middle one counts. <a href="https://github.com/makoclient/makoclient/blob/main/docs/perf/hills-oneclient-gap.md" rel="noopener noreferrer">How we measured</a>.</p>

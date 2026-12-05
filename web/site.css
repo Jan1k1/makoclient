@@ -2,7 +2,7 @@
 @font-face { font-family: "Poppins"; font-weight: 600; font-display: swap; src: url("assets/fonts/poppins-latin-600-normal.woff2") format("woff2"); }
 :root {
   --bg: #02060f;
-  --glass: rgba(5, 11, 22, 0.72);
+  --glass: rgba(5, 11, 22, 0.86);
   --glass-hi: rgba(11, 20, 38, 0.84);
   --panel: rgba(4, 10, 20, 0.86);
   --edge: rgba(159, 183, 214, 0.16);
@@ -36,8 +36,7 @@ main, footer.foot { position: relative; z-index: 2; }
 
 .nav {
   position: fixed; z-index: 40; inset: 0 0 auto; height: var(--nav-h);
-  background: rgba(2, 6, 15, 0.72);
-  -webkit-backdrop-filter: saturate(140%) blur(12px); backdrop-filter: saturate(140%) blur(12px);
+  background: rgba(2, 6, 15, 0.92);
   border-bottom: 1px solid rgba(159, 183, 214, 0.12);
 }
 .nav-in { max-width: 1120px; height: 100%; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 24px; }
@@ -67,7 +66,7 @@ main, footer.foot { position: relative; z-index: 2; }
 .btn:hover { background: var(--blue-hi); border-color: #166ce0; text-decoration: none; }
 .btn:active { transform: translateY(2px); box-shadow: 0 0 0 var(--blue-edge); }
 .btn:disabled { background: #1a2638; border-color: #253349; color: var(--dim); box-shadow: none; cursor: default; transform: none; }
-.btn.ghost { background: rgba(5, 11, 22, 0.78); border-color: var(--edge-hi); color: var(--text); box-shadow: 0 2px 0 #010308; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.btn.ghost { background: rgba(5, 11, 22, 0.78); border-color: var(--edge-hi); color: var(--text); box-shadow: 0 2px 0 #010308; }
 .btn.ghost:hover { background: var(--glass-hi); border-color: rgba(238, 244, 250, 0.38); }
 .btn-sm { height: 36px; padding: 0 14px; font-size: 13.5px; }
 
@@ -79,18 +78,17 @@ h1 { font-size: clamp(32px, 4.6vw, 52px); line-height: 1.06; }
 h2 { font-size: clamp(24px, 3vw, 34px); line-height: 1.12; }
 .lead { margin: 14px 0 0; color: var(--muted); font-size: clamp(16px, 1.6vw, 18px); text-shadow: 0 2px 16px rgba(2, 6, 15, 0.95); }
 .part { padding-top: clamp(64px, 10vh, 112px); scroll-margin-top: calc(var(--nav-h) + 8px); }
-.text { max-width: 760px; margin: 14px 0 0; padding: 14px 18px; color: var(--muted); font-size: 15px; background: var(--glass); border: 1px solid var(--edge); border-radius: 8px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.text { max-width: 760px; margin: 14px 0 0; padding: 14px 18px; color: var(--muted); font-size: 15px; background: var(--glass); border: 1px solid var(--edge); border-radius: 8px; }
 .text strong { color: var(--text); font-weight: 600; }
 
 .glass {
   background: var(--panel); border: 1px solid var(--edge-hi); border-radius: 10px;
-  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 28px 72px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.5);
 }
 .promises { margin: 28px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .promises li {
   position: relative; padding: 16px 18px 16px 44px; color: var(--muted); font-size: 15px;
   background: var(--glass); border: 1px solid var(--edge); border-radius: 8px;
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
 .promises li::before {
   content: ""; position: absolute; left: 18px; top: 22px; width: 12px; height: 7px;

@@ -14,6 +14,7 @@
 
   let currentItem = null;
   let paused = reduce.matches;
+  let visible = false;
 
   function applyMedia() {
     if (!currentItem || !img) return;
@@ -22,7 +23,7 @@
     const hasAnim = Boolean(anim);
 
     if (hasAnim) {
-      img.src = paused ? still : anim;
+      img.src = paused || !visible ? still : anim;
       toggleBtn.hidden = false;
       toggleBtn.setAttribute("aria-pressed", String(paused));
       toggleLabel.textContent = paused ? "Play" : "Pause";
@@ -89,6 +90,17 @@
       paused = !paused;
       applyMedia();
     });
+  }
+
+  if (img && "IntersectionObserver" in window) {
+    new IntersectionObserver((entries) => {
+      const now = entries[entries.length - 1].isIntersecting;
+      if (now === visible) return;
+      visible = now;
+      applyMedia();
+    }, { threshold: 0.25 }).observe(img);
+  } else {
+    visible = true;
   }
 
   selectTab(tabs[0]?.dataset.tab || "mods");
